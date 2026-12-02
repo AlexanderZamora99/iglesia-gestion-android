@@ -105,6 +105,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jan.supabase.gotrue.SessionStatus
@@ -1212,18 +1214,26 @@ private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Uni
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Símbolo decorativo: el lector de pantalla lee solo el nombre de la iglesia.
-                Box(
-                    modifier = Modifier.size(40.dp).clip(CircleShape)
-                        .border(1.5.dp, Color.White.copy(alpha = 0.95f), CircleShape)
-                        .clearAndSetSemantics {},
-                    contentAlignment = Alignment.Center,
-                ) { Text("✝", color = Color.White, fontSize = 20.sp) }
+                // Emblema de la marca (llama en círculo azul), el mismo de la web. El aro del dibujo es
+                // transparente, así que va sobre un círculo blanco para que se vea también sobre la barra azul.
+                // Es decorativo: el lector de pantalla lee solo el nombre.
+                Image(
+                    painter = painterResource(R.drawable.logo_emblem),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.White).clearAndSetSemantics {},
+                )
                 Spacer(Modifier.width(10.dp))
-                // Una sola línea: el nombre completo aparece en Privacidad y en el inicio de sesión.
                 Column {
-                    Text("IGLESIA", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 16.sp))
-                    Text("CMAA", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+                    Text(
+                        "Proyecto Nehemías",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    )
+                    Text(
+                        "edifica",
+                        color = Color.White.copy(alpha = 0.88f),
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 14.sp),
+                    )
                 }
             }
         },
