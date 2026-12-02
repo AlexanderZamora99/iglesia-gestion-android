@@ -67,9 +67,7 @@ fun MoreScreen(
     member: Member,
     ministries: List<Ministry>,
     unreadNotifications: Int,
-    onWorship: () -> Unit,
     onRecords: () -> Unit,
-    onPersonnel: () -> Unit,
     onNotifications: () -> Unit,
     onChangePassword: () -> Unit,
     onPrivacy: () -> Unit,
@@ -80,7 +78,7 @@ fun MoreScreen(
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenHeader("Cuenta y herramientas", "Más") }
+        item { ScreenHeader("Cuenta", "Mi cuenta") }
         item {
             AppCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -107,29 +105,15 @@ fun MoreScreen(
         }
         item {
             MoreGroup(
-                "Ministerio",
+                "Reuniones",
                 listOf(
-                    MoreEntry(Icons.Outlined.MusicNote, "Alabanza", "Repertorios y catálogo de canciones", onClick = onWorship),
                     MoreEntry(Icons.Outlined.Description, "Registros de reuniones", "Resúmenes, archivos y presentaciones", onClick = onRecords),
                 ),
             )
         }
         item {
             MoreGroup(
-                if (member.isPastor) "Administración" else "Equipo",
-                listOf(
-                    MoreEntry(
-                        Icons.Outlined.People,
-                        if (member.isPastor) "Usuarios" else "Personal",
-                        if (member.isPastor) "Crear cuentas, roles, ministerios y acceso" else "Directorio de líderes y colaboradores",
-                        onClick = onPersonnel,
-                    ),
-                ),
-            )
-        }
-        item {
-            MoreGroup(
-                "Mi cuenta",
+                "Ajustes",
                 listOf(
                     MoreEntry(
                         Icons.Outlined.NotificationsNone,
@@ -219,7 +203,7 @@ fun WorshipScreen(
     songs: List<WorshipSong>,
     worshipSets: List<WorshipSet>,
     canManage: Boolean,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onCreateSong: () -> Unit,
     onEditRepertoire: () -> Unit,
     submitting: Boolean = false,
@@ -257,7 +241,8 @@ fun WorshipScreen(
             contentPadding = ScreenPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { BackLink(onBack) }
+            // Como pestaña no lleva "volver".
+            onBack?.let { item { BackLink(it) } }
             item { ScreenHeader("Ministerio de Alabanza", "Alabanza") }
             item {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -443,7 +428,7 @@ fun PersonnelScreen(
     currentMember: Member,
     members: List<Member>,
     ministries: List<Ministry>,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
     onEdit: (Member) -> Unit,
     onCreate: () -> Unit,
 ) {
@@ -461,7 +446,7 @@ fun PersonnelScreen(
         contentPadding = ScreenPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        item { BackLink(onBack) }
+        onBack?.let { item { BackLink(it) } }
         item {
             ScreenHeader(
                 if (currentMember.isPastor) "Administración" else "Directorio",

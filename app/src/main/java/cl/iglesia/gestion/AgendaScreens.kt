@@ -478,7 +478,6 @@ fun CalendarScreen(
     activities: List<ChurchActivity>,
     ministries: List<Ministry>,
     personal: Boolean,
-    onPersonalChange: (Boolean) -> Unit,
     pendingView: Boolean,
     onPendingViewChange: (Boolean) -> Unit,
     onOpenItem: (ChurchActivity) -> Unit,
@@ -544,26 +543,20 @@ fun CalendarScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    // Un solo selector en lugar de dos apilados: General, Mi agenda (por día) o Pendientes.
-                    val modes = listOf("General", "Mi agenda", "Pendientes")
-                    val selectedMode = when {
-                        !personal -> 0
-                        pendingView -> 2
-                        else -> 1
-                    }
-                    AppCard(contentPadding = 8.dp) {
-                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            modes.forEachIndexed { index, label ->
-                                SegmentedButton(
-                                    selected = selectedMode == index,
-                                    onClick = {
-                                        onPersonalChange(index != 0)
-                                        if (index != 0) onPendingViewChange(index == 2)
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-                                    colors = SegmentedButtonDefaults.colors(activeContainerColor = Brand, activeContentColor = Color.White),
-                                ) { Text(label, maxLines = 1) }
+                    if (personal) {
+                        // Cronograma y Mi cron. ya son pestañas aparte: aquí solo se elige entre ver por día o los pendientes.
+                        Spacer(Modifier.height(12.dp))
+                        val modes = listOf("Por día", "Pendientes")
+                        AppCard(contentPadding = 8.dp) {
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                modes.forEachIndexed { index, label ->
+                                    SegmentedButton(
+                                        selected = (if (pendingView) 1 else 0) == index,
+                                        onClick = { onPendingViewChange(index == 1) },
+                                        shape = SegmentedButtonDefaults.itemShape(index, modes.size),
+                                        colors = SegmentedButtonDefaults.colors(activeContainerColor = Brand, activeContentColor = Color.White),
+                                    ) { Text(label, maxLines = 1) }
+                                }
                             }
                         }
                     }
