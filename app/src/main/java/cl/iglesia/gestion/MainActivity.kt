@@ -1223,16 +1223,13 @@ private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Uni
                     modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.White).clearAndSetSemantics {},
                 )
                 Spacer(Modifier.width(10.dp))
+                // Como en la web: "IGLESIA" liviano arriba y "CMAA" en negrita debajo.
                 Column {
+                    Text("IGLESIA", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 16.sp))
                     Text(
-                        "Proyecto Nehemías",
+                        "CMAA",
                         color = Color.White,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp, lineHeight = 19.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                    )
-                    Text(
-                        "edifica",
-                        color = Color.White.copy(alpha = 0.88f),
-                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp, lineHeight = 14.sp),
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
                     )
                 }
             }
