@@ -385,19 +385,27 @@ private fun ChurchApp() {
                 resetCodeSent = false
             },
             onLogin = { email, password ->
-                coroutineScope.launch {
-                    authLoading = true
-                    authMessage = null
-                    try {
-                        SupabaseBackend.client.auth.signInWith(Email) {
-                            this.email = email
-                            this.password = password
+                // Un correo mal escrito (por ejemplo ".con") se avisa antes de llamar al servidor.
+                val emailProblem = AuthMessages.emailProblem(email)
+                if (emailProblem != null) {
+                    authMessage = emailProblem to true
+                } else {
+                    coroutineScope.launch {
+                        authLoading = true
+                        authMessage = null
+                        try {
+                            SupabaseBackend.client.auth.signInWith(Email) {
+                                this.email = email.trim()
+                                this.password = password
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            logFailure("ChurchApp", "Inicio de sesión fallido", error)
+                            // Sin conexión y credenciales incorrectas ya no se confunden en un solo mensaje.
+                            authMessage = AuthMessages.loginFailure(error) to true
+                            authLoading = false
                         }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        authMessage = "Correo o contraseña incorrectos, o no hay conexión. Inténtalo de nuevo." to true
-                        authLoading = false
                     }
                 }
             },
