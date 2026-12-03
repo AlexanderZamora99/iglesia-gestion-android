@@ -304,7 +304,7 @@ private fun ChurchApp() {
      * rechaza la cuenta; un problema de red la conserva y ofrece reintentar, para no
      * obligar a escribir otra vez la contraseña por una conexión lenta.
      */
-    suspend fun loadSessionMember() {
+    suspend fun loadSessionMember(afterRefresh: Boolean = false) {
         authLoading = true
         connectionError = false
         try {
@@ -317,16 +317,40 @@ private fun ChurchApp() {
         } catch (error: Exception) {
             logFailure("ChurchApp", "Carga del perfil fallida", error)
             currentMember = null
-            val rejected = error is io.github.jan.supabase.exceptions.RestException ||
-                error.message?.startsWith("Esta cuenta") == true
-            if (rejected) {
-                authMessage = (
-                    error.message?.takeIf { it.startsWith("Esta cuenta") }
-                        ?: "No se pudo cargar tu perfil. Verifica la cuenta y sus permisos."
-                    ) to true
-                SupabaseBackend.client.auth.signOut()
-            } else {
-                connectionError = true
+            when (SessionRecovery.classify(error)) {
+                // Sin red la sesión se conserva y se ofrece reintentar.
+                SessionRecovery.Cause.Network -> connectionError = true
+                SessionRecovery.Cause.TokenRefused -> {
+                    // Un 401 suele ser un token vencido que no se pudo renovar porque no había red:
+                    // se intenta renovar una vez antes de cerrar la sesión.
+                    val refresh = if (afterRefresh) Result.failure(error) else runCatching {
+                        SupabaseBackend.client.auth.refreshCurrentSession()
+                    }
+                    when {
+                        refresh.isSuccess && !afterRefresh -> {
+                            loadSessionMember(afterRefresh = true)
+                            return
+                        }
+                        SessionRecovery.isNetworkFailure(refresh.exceptionOrNull()) -> connectionError = true
+                        else -> {
+                            authMessage = "Tu sesión venció. Inicia sesión de nuevo." to true
+                            SupabaseBackend.client.auth.signOut()
+                        }
+                    }
+                }
+                SessionRecovery.Cause.Other -> {
+                    val rejected = error is io.github.jan.supabase.exceptions.RestException ||
+                        error.message?.startsWith("Esta cuenta") == true
+                    if (rejected) {
+                        authMessage = (
+                            error.message?.takeIf { it.startsWith("Esta cuenta") }
+                                ?: "No se pudo cargar tu perfil. Verifica la cuenta y sus permisos."
+                            ) to true
+                        SupabaseBackend.client.auth.signOut()
+                    } else {
+                        connectionError = true
+                    }
+                }
             }
         } finally {
             authLoading = false
