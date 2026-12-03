@@ -14,21 +14,22 @@ import androidx.compose.ui.unit.sp
 
 // Paleta institucional. Todos los colores de texto cumplen WCAG AA (4.5:1) sobre blanco.
 // Azul institucional tomado de las referencias visuales.
-val Brand = Color(0xFF1D2BE8)
+// Paleta de la web CMAA (src/styles.css): azul eléctrico, dorado, fondo y texto.
+val Brand = Color(0xFF172BDE)
 val BrandLight = Brand
 val BrandSurface = Color(0xFFECEEFF)
 val BrandContainer = Color(0xFFE3E7FF)
-val Gold = Color(0xFFD5B66A)
-val GoldText = Color(0xFF725B27)
-val GoldSurface = Color(0xFFFAF6EA)
-val AppBackground = Color(0xFFF7F8FA)
-val CardBorder = Color(0xFFE9EDF1)
+val Gold = Color(0xFFE0B23E)
+val GoldText = Color(0xFF8A6A2B)
+val GoldSurface = Color(0xFFFBF7EC)
+val AppBackground = Color(0xFFF7F7F8)
+val CardBorder = Color(0xFFE4E4E7)
 val MutedSurface = Color(0xFFF2F4F6)
-val TextPrimary = Color(0xFF18232D)
-val TextSecondary = Color(0xFF53616D)
+val TextPrimary = Color(0xFF1F1F23)
+val TextSecondary = Color(0xFF5F6168)
 // Más oscuro que slate-500 para mantener 4.5:1 también sobre AppBackground y MutedSurface.
 val TextMuted = Color(0xFF64727D)
-val Success = Color(0xFF15803D)
+val Success = Color(0xFF2F7A62)
 val SuccessSurface = Color(0xFFDCFCE7)
 val Warning = Color(0xFFB45309)
 val WarningSurface = Color(0xFFFEF3C7)
