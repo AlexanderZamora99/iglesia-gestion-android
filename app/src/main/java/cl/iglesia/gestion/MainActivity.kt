@@ -107,6 +107,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jan.supabase.gotrue.SessionStatus
@@ -233,7 +235,7 @@ private fun ChurchApp() {
      * rechaza la cuenta; un problema de red la conserva y ofrece reintentar, para no
      * obligar a escribir otra vez la contraseña por una conexión lenta.
      */
-    suspend fun loadSessionMember() {
+    suspend fun loadSessionMember(afterRefresh: Boolean = false) {
         authLoading = true
         connectionError = false
         try {
@@ -246,16 +248,40 @@ private fun ChurchApp() {
         } catch (error: Exception) {
             logFailure("ChurchApp", "Carga del perfil fallida", error)
             currentMember = null
-            val rejected = error is io.github.jan.supabase.exceptions.RestException ||
-                error.message?.startsWith("Esta cuenta") == true
-            if (rejected) {
-                authMessage = (
-                    error.message?.takeIf { it.startsWith("Esta cuenta") }
-                        ?: "No se pudo cargar tu perfil. Verifica la cuenta y sus permisos."
-                    ) to true
-                SupabaseBackend.client.auth.signOut()
-            } else {
-                connectionError = true
+            when (SessionRecovery.classify(error)) {
+                // Sin red la sesión se conserva y se ofrece reintentar.
+                SessionRecovery.Cause.Network -> connectionError = true
+                SessionRecovery.Cause.TokenRefused -> {
+                    // Un 401 suele ser un token vencido que no se pudo renovar porque no había red:
+                    // se intenta renovar una vez antes de cerrar la sesión.
+                    val refresh = if (afterRefresh) Result.failure(error) else runCatching {
+                        SupabaseBackend.client.auth.refreshCurrentSession()
+                    }
+                    when {
+                        refresh.isSuccess && !afterRefresh -> {
+                            loadSessionMember(afterRefresh = true)
+                            return
+                        }
+                        SessionRecovery.isNetworkFailure(refresh.exceptionOrNull()) -> connectionError = true
+                        else -> {
+                            authMessage = "Tu sesión venció. Inicia sesión de nuevo." to true
+                            SupabaseBackend.client.auth.signOut()
+                        }
+                    }
+                }
+                SessionRecovery.Cause.Other -> {
+                    val rejected = error is io.github.jan.supabase.exceptions.RestException ||
+                        error.message?.startsWith("Esta cuenta") == true
+                    if (rejected) {
+                        authMessage = (
+                            error.message?.takeIf { it.startsWith("Esta cuenta") }
+                                ?: "No se pudo cargar tu perfil. Verifica la cuenta y sus permisos."
+                            ) to true
+                        SupabaseBackend.client.auth.signOut()
+                    } else {
+                        connectionError = true
+                    }
+                }
             }
         } finally {
             authLoading = false
@@ -314,19 +340,27 @@ private fun ChurchApp() {
                 resetCodeSent = false
             },
             onLogin = { email, password ->
-                coroutineScope.launch {
-                    authLoading = true
-                    authMessage = null
-                    try {
-                        SupabaseBackend.client.auth.signInWith(Email) {
-                            this.email = email
-                            this.password = password
+                // Un correo mal escrito (por ejemplo ".con") se avisa antes de llamar al servidor.
+                val emailProblem = AuthMessages.emailProblem(email)
+                if (emailProblem != null) {
+                    authMessage = emailProblem to true
+                } else {
+                    coroutineScope.launch {
+                        authLoading = true
+                        authMessage = null
+                        try {
+                            SupabaseBackend.client.auth.signInWith(Email) {
+                                this.email = email.trim()
+                                this.password = password
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            logFailure("ChurchApp", "Inicio de sesión fallido", error)
+                            // Sin conexión y credenciales incorrectas ya no se confunden en un solo mensaje.
+                            authMessage = AuthMessages.loginFailure(error) to true
+                            authLoading = false
                         }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        authMessage = "Correo o contraseña incorrectos, o no hay conexión. Inténtalo de nuevo." to true
-                        authLoading = false
                     }
                 }
             },
@@ -1083,18 +1117,23 @@ private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Uni
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Símbolo decorativo: el lector de pantalla lee solo el nombre de la iglesia.
-                Box(
-                    modifier = Modifier.size(40.dp).clip(CircleShape)
-                        .border(1.5.dp, Color.White.copy(alpha = 0.95f), CircleShape)
-                        .clearAndSetSemantics {},
-                    contentAlignment = Alignment.Center,
-                ) { Text("✝", color = Color.White, fontSize = 20.sp) }
+                // Emblema de la marca (llama en círculo azul), el mismo de la web. El aro del dibujo es
+                // transparente, así que va sobre un círculo blanco para que se vea también sobre la barra azul.
+                // Es decorativo: el lector de pantalla lee solo el nombre.
+                Image(
+                    painter = painterResource(R.drawable.logo_emblem),
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.White).clearAndSetSemantics {},
+                )
                 Spacer(Modifier.width(10.dp))
-                // Una sola línea: el nombre completo aparece en Privacidad y en el inicio de sesión.
+                // Como en la web: "IGLESIA" liviano arriba y "CMAA" en negrita debajo.
                 Column {
                     Text("IGLESIA", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 16.sp))
-                    Text("CMAA", color = Color.White, style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold))
+                    Text(
+                        "CMAA",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    )
                 }
             }
         },
@@ -1152,202 +1191,6 @@ private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Uni
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Brand),
     )
-}
-
-@Composable
-private fun LoginScreen(
-    message: Pair<String, Boolean>?,
-    loading: Boolean,
-    onModeChange: () -> Unit,
-    onLogin: (String, String) -> Unit,
-    onResetPassword: (String) -> Unit,
-    resetCodeSent: Boolean = false,
-    onConfirmReset: (email: String, code: String, newPassword: String) -> Unit = { _, _, _ -> },
-) {
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
-    var resetMode by rememberSaveable { mutableStateOf(false) }
-    var code by rememberSaveable { mutableStateOf("") }
-    var reading by remember { mutableStateOf<LegalDocument?>(null) }
-    reading?.let { document ->
-        LegalDocumentScreen(document, onBack = { reading = null })
-        return
-    }
-    val emailValid = android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
-    // Paso 2 de la recuperación: código del correo y contraseña nueva.
-    val confirmingReset = resetMode && resetCodeSent
-    val passwordIssue = if (confirmingReset && password.isNotEmpty()) passwordProblem(password) else null
-    val canSubmit = !loading && emailValid && when {
-        confirmingReset -> code.length >= 6 && password.isNotEmpty() && passwordIssue == null
-        resetMode -> true
-        else -> password.isNotBlank()
-    }
-    val submit = {
-        when {
-            confirmingReset -> onConfirmReset(email.trim(), code, password)
-            resetMode -> onResetPassword(email.trim())
-            else -> onLogin(email.trim(), password)
-        }
-    }
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(Brush.verticalGradient(0f to Brand, 0.42f to Brand, 0.42f to AppBackground)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(64.dp).clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.14f))
-                    .clearAndSetSemantics {},
-                contentAlignment = Alignment.Center,
-            ) { Text("✝", color = Gold, fontSize = 32.sp) }
-            Spacer(Modifier.height(16.dp))
-            Text("Centro Mundial de Adoración y Alabanza", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
-            Text("Gestión Iglesia", style = MaterialTheme.typography.headlineMedium.copy(color = Color.White))
-            Spacer(Modifier.height(28.dp))
-            Surface(
-                shape = MaterialTheme.shapes.extraLarge,
-                color = Color.White,
-                shadowElevation = 6.dp,
-                modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
-            ) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(
-                        if (resetMode) "Recuperar contraseña" else "Inicia sesión",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Brand,
-                    )
-                    Text(
-                        if (confirmingReset) {
-                            "Revisa tu correo. Escribe el código que te enviamos y elige una contraseña nueva."
-                        } else if (resetMode) {
-                            "Te enviaremos un código al correo de tu cuenta."
-                        } else {
-                            "Usa el correo y la contraseña que te entregó la administración."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = TextSecondary,
-                    )
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it.trim() },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Correo electrónico") },
-                        singleLine = true,
-                        isError = email.isNotBlank() && !emailValid,
-                        supportingText = if (email.isNotBlank() && !emailValid) {
-                            { Text("Escribe un correo válido, por ejemplo nombre@gmail.com") }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = if (resetMode) ImeAction.Done else ImeAction.Next,
-                        ),
-                        keyboardActions = KeyboardActions(onDone = { if (canSubmit) submit() }),
-                        shape = MaterialTheme.shapes.medium,
-                        enabled = !loading && !confirmingReset,
-                    )
-                    if (confirmingReset) {
-                        OutlinedTextField(
-                            value = code,
-                            onValueChange = { value -> code = value.filter(Char::isDigit).take(10) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Código del correo") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Next),
-                            shape = MaterialTheme.shapes.medium,
-                            enabled = !loading,
-                        )
-                    }
-                    if (!resetMode || confirmingReset) {
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text(if (confirmingReset) "Nueva contraseña" else "Contraseña") },
-                            isError = passwordIssue != null,
-                            supportingText = if (confirmingReset) {
-                                { Text(passwordIssue ?: "Mínimo 8 caracteres, con al menos una letra y un número.") }
-                            } else {
-                                null
-                            },
-                            singleLine = true,
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
-                                    Icon(
-                                        if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                        contentDescription = if (showPassword) "Ocultar contraseña" else "Mostrar contraseña",
-                                    )
-                                }
-                            },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { if (canSubmit) submit() }),
-                            shape = MaterialTheme.shapes.medium,
-                            enabled = !loading,
-                        )
-                    }
-                    message?.let { (text, isError) ->
-                        MessageBanner(text, if (isError) BannerTone.Error else BannerTone.Success)
-                    }
-                    Button(
-                        onClick = submit,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        shape = RoundedCornerShape(50.dp),
-                        enabled = canSubmit,
-                    ) {
-                        if (loading) {
-                            CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Text("Conectando…")
-                        } else {
-                            Text(
-                                when {
-                                    confirmingReset -> "Cambiar contraseña"
-                                    resetMode -> "Enviar código"
-                                    else -> "Ingresar"
-                                },
-                            )
-                        }
-                    }
-                    TextButton(
-                        onClick = {
-                            resetMode = !resetMode
-                            onModeChange()
-                        },
-                        enabled = !loading,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    ) {
-                        Text(if (resetMode) "Volver al inicio de sesión" else "¿Olvidaste tu contraseña?")
-                    }
-                    if (confirmingReset) {
-                        TextButton(
-                            onClick = { onResetPassword(email.trim()) },
-                            enabled = !loading,
-                            modifier = Modifier.align(Alignment.CenterHorizontally),
-                        ) { Text("No me llegó el código: enviar otro") }
-                    }
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Las cuentas las crea el Pastor/Administrador.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-            LegalLinks(onOpen = { reading = it })
-        }
-    }
 }
 
 @Composable

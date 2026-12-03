@@ -45,10 +45,14 @@ internal object DataColumns {
 
     val COMENTARIO_TAREA = Columns.list("id", "tarea_id", "autor_id", "texto", "created_at")
 
-    /** `proyecto`: el presupuesto queda fuera a propósito (migración SCRUM-155 de CMAA). */
+    /**
+     * `proyecto`. El presupuesto vuelve a leerse como columna normal: la migración
+     * 20261116170000_proyecto_budget_visible_to_all de CMAA (decisión del pastor del 16 de noviembre) lo
+     * hace visible para todos los usuarios activos y borró la función listar_presupuestos_proyecto().
+     */
     val PROYECTO = Columns.list(
         "id", "nombre", "objetivo", "descripcion", "responsable_id", "fecha_inicio",
-        "fecha_cierre_estimada", "estado", "created_by", "created_at",
+        "fecha_cierre_estimada", "presupuesto_estimado", "presupuesto_ejecutado", "estado", "created_by", "created_at",
     )
 
     val CANCION = Columns.list("id", "titulo", "artista", "tonalidad", "enlace_version")
