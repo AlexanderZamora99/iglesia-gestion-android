@@ -9,6 +9,12 @@ object StagingAccounts {
     private const val MAX_EMAIL_LENGTH = 254
 
     /**
+     * Cuando el servidor no devuelve el perfil. Empieza con "Esta cuenta" a propósito: MainActivity usa ese
+     * comienzo para distinguir una cuenta rechazada de un problema de conexión.
+     */
+    const val MISSING_PROFILE = "Esta cuenta no tiene perfil en la aplicación. Contacta al Pastor/Administrador."
+
+    /**
      * Inactive accounts cannot use the app: RLS denies everything for them.
      * Returns the message to show, or null when the account may continue.
      */

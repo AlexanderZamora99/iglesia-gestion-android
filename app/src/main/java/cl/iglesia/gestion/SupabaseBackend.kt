@@ -60,15 +60,14 @@ object SupabaseBackend {
 
     suspend fun loadCurrentMember(): Member {
         val user = client.auth.retrieveUserForCurrentSession()
-        val row = client.from("usuario")
-            .select(DataColumns.USUARIO) {
-                filter {
-                    eq("id", user.id)
-                }
-            }
-            .decodeSingle<UsuarioRow>()
-
-        // Con la cuenta inactiva RLS ya no devuelve nada, pero se valida por si cambia la política.
+        // La tabla usuario solo deja leer nombre, rol y estado por columnas (migración 20261116180000 de CMAA).
+        // obtener_mi_perfil() devuelve la fila completa de la propia persona, con teléfono y la marca
+        // debe_cambiar_contrasena, igual que en la web. Devuelve la fila aunque la cuenta esté inactiva,
+        // así que el aviso de cuenta inactiva se decide aquí.
+        val row = client.postgrest.rpc(function = "obtener_mi_perfil")
+            .decodeList<UsuarioRow>()
+            .firstOrNull()
+            ?: throw UserFacingException(StagingAccounts.MISSING_PROFILE)
         StagingAccounts.accessProblem(row.estado)?.let { throw UserFacingException(it) }
 
         val memberships = client.from("miembro_ministerio")
