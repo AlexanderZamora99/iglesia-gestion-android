@@ -105,6 +105,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -117,83 +119,11 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
-enum class AppTab(val label: String, val icon: ImageVector) {
-    Home("Inicio", Icons.Outlined.Home),
-    Calendar("Agenda", Icons.Outlined.CalendarMonth),
-    Ministries("Equipos", Icons.Outlined.Groups),
-    Projects("Proyectos", Icons.Outlined.FolderOpen),
-    More("Más", Icons.Outlined.Menu),
-}
-
-enum class MorePage { Menu, Worship, Records, Personnel, Notifications, Privacy }
+/** Páginas de "Mi cuenta". Alabanza y Usuarios ya no cuelgan de aquí: son pestañas de la barra. */
+enum class MorePage { Menu, Records, Notifications, Privacy }
 
 /** Desde esta cantidad de avisos sin leer, el mensaje de entrada dice que son "muchos". */
 private const val MANY_UNREAD = 10
-
-@Composable
-private fun TabNavigationDestination(
-    tab: AppTab,
-    selected: Boolean,
-    unread: Int,
-    modifier: Modifier = Modifier,
-    onSelect: () -> Unit,
-) {
-    val color by animateColorAsState(
-        targetValue = if (selected) Brand else TextSecondary,
-        label = "tab color",
-    )
-    val indicatorColor by animateColorAsState(
-        targetValue = if (selected) BrandContainer else Color.Transparent,
-        label = "tab selection indicator",
-    )
-    // Siempre con nombre visible: un ícono solo no dice a dónde lleva.
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onSelect)
-            .semantics {
-                contentDescription = tab.label
-                role = Role.Tab
-                this.selected = selected
-            }
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 56.dp, height = 32.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(indicatorColor),
-            contentAlignment = Alignment.Center,
-        ) {
-            TabIcon(tab, unread, color)
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            tab.label,
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.wrapContentWidth(unbounded = true),
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
-                fontSize = 12.sp,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun TabIcon(tab: AppTab, unread: Int, tint: Color) {
-    if (tab == AppTab.More && unread > 0) {
-        BadgedBox(badge = { Badge() }) {
-            Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        }
-    } else {
-        Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-    }
-}
 
 /** Formularios que pueden abrirse sobre cualquier pantalla. */
 sealed interface FormRequest {
@@ -230,7 +160,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.rgb(30, 58, 138)),
-            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.WHITE, android.graphics.Color.WHITE),
+            navigationBarStyle = SystemBarStyle.dark(Brand.toArgb()),
         )
         setContent {
             ChurchTheme {
@@ -266,9 +196,8 @@ private fun ChurchApp() {
     val coroutineScope = rememberCoroutineScope()
     val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
-    var currentTab by rememberSaveable { mutableStateOf(AppTab.Home) }
+    var currentTab by rememberSaveable { mutableStateOf(AppNavigation.landing) }
     var morePage by rememberSaveable { mutableStateOf(MorePage.Menu) }
-    var calendarPersonal by rememberSaveable { mutableStateOf(false) }
     /** En la agenda personal: lista de pendientes (true) o vista por día (false). */
     var calendarPending by rememberSaveable { mutableStateOf(false) }
     var openForm by remember { mutableStateOf<FormRequest?>(null) }
@@ -375,7 +304,7 @@ private fun ChurchApp() {
                     modulesLoading = false
                     moduleError = null
                     authLoading = false
-                    currentTab = AppTab.Home
+                    currentTab = AppNavigation.landing
                     morePage = MorePage.Menu
                 }
                 is SessionStatus.NetworkError -> {
@@ -524,6 +453,14 @@ private fun ChurchApp() {
             val notifications = snapshot?.notifications.orEmpty()
             val unread = notifications.count { !it.read }
             val permissions = Permissions(member, ministries.firstOrNull(Ministry::isWorship)?.id)
+            val tabs = AppNavigation.visibleTabs(
+                member,
+                AppNavigation.canViewWorship(member, ministries.firstOrNull(Ministry::isWorship)?.id, activities),
+            )
+            // Si la pestaña guardada ya no existe para este rol, se vuelve a la de entrada (solo con los datos cargados).
+            LaunchedEffect(tabs, snapshot != null) {
+                if (snapshot != null) currentTab = AppNavigation.resolve(currentTab, tabs)
+            }
 
             // Al entrar, un mensaje breve con lo que hay sin leer; si son muchos, lo dice con claridad.
             var announcedFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -608,11 +545,10 @@ private fun ChurchApp() {
             BackHandler(enabled = currentTab == AppTab.More && morePage != MorePage.Menu) {
                 morePage = MorePage.Menu
             }
-            BackHandler(enabled = currentTab != AppTab.Home && (currentTab != AppTab.More || morePage == MorePage.Menu)) {
-                currentTab = AppTab.Home
+            BackHandler(enabled = currentTab != AppNavigation.landing && (currentTab != AppTab.More || morePage == MorePage.Menu)) {
+                currentTab = AppNavigation.landing
             }
 
-            val compactNavigation = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.15f
             Scaffold(
                 containerColor = AppBackground,
                 snackbarHost = {
@@ -643,62 +579,14 @@ private fun ChurchApp() {
                             currentTab = AppTab.More
                             morePage = MorePage.Notifications
                         },
+                        onAccount = {
+                            currentTab = AppTab.More
+                            morePage = MorePage.Menu
+                        },
                         onLogout = { confirmLogout = true },
                     )
                 },
-                bottomBar = {
-                    Surface(color = Color.White, shadowElevation = 6.dp) {
-                        Column(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)) {
-                            HorizontalDivider(color = CardBorder)
-                            val selectTab: (AppTab) -> Unit = { tab ->
-                                if (tab == AppTab.More) morePage = MorePage.Menu
-                                currentTab = tab
-                            }
-                            if (compactNavigation) {
-                                // Con letra grande no caben cinco pestañas en una fila: se usan dos.
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Row(Modifier.fillMaxWidth()) {
-                                        AppTab.entries.take(3).forEach { tab ->
-                                            TabNavigationDestination(
-                                                tab = tab,
-                                                selected = currentTab == tab,
-                                                unread = unread,
-                                                modifier = Modifier.weight(1f),
-                                                onSelect = { selectTab(tab) },
-                                            )
-                                        }
-                                    }
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                                        AppTab.entries.drop(3).forEach { tab ->
-                                            TabNavigationDestination(
-                                                tab = tab,
-                                                selected = currentTab == tab,
-                                                unread = unread,
-                                                modifier = Modifier.weight(1f).widthIn(max = 160.dp),
-                                                onSelect = { selectTab(tab) },
-                                            )
-                                        }
-                                    }
-                                }
-                            } else {
-                                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
-                                    AppTab.entries.forEach { tab ->
-                                        TabNavigationDestination(
-                                            tab = tab,
-                                            selected = currentTab == tab,
-                                            unread = unread,
-                                            modifier = Modifier.weight(1f),
-                                            onSelect = { selectTab(tab) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
+                bottomBar = { WebBottomBar(tabs, currentTab) { currentTab = it } },
             ) { padding ->
                 PullToRefreshBox(
                     isRefreshing = pullRefreshing,
@@ -735,36 +623,23 @@ private fun ChurchApp() {
                             // Cambio de pestaña con un fundido corto en lugar de un salto brusco.
                             Crossfade(targetState = currentTab, animationSpec = tween(180), label = "tab") { tab ->
                             when (tab) {
-                                AppTab.Home -> HomeScreen(
-                                    member = member,
-                                    activities = activities,
-                                    ministries = ministries,
-                                    notifications = notifications,
-                                    onOpenItem = { detailItemId = it.id },
-                                    onOpenAgenda = { personal ->
-                                        calendarPersonal = personal
-                                        // Desde Inicio, "personal" significa ver los pendientes que se contaron allí.
-                                        calendarPending = personal
-                                        currentTab = AppTab.Calendar
-                                    },
-                                    // "Próximos 7 días" abre Mi agenda (por día); "Tareas pendientes" abre Pendientes.
-                                    onOpenMyAgenda = {
-                                        calendarPersonal = true
-                                        calendarPending = false
-                                        currentTab = AppTab.Calendar
-                                    },
-                                    onOpenNotifications = {
-                                        currentTab = AppTab.More
-                                        morePage = MorePage.Notifications
-                                    },
-                                )
-                                AppTab.Calendar -> CalendarScreen(
+                                AppTab.Schedule -> CalendarScreen(
                                     member = member,
                                     permissions = permissions,
                                     activities = activities,
                                     ministries = ministries,
-                                    personal = calendarPersonal,
-                                    onPersonalChange = { calendarPersonal = it },
+                                    personal = false,
+                                    pendingView = false,
+                                    onPendingViewChange = {},
+                                    onOpenItem = { detailItemId = it.id },
+                                    onCreate = ::openFormRequest,
+                                )
+                                AppTab.MySchedule -> CalendarScreen(
+                                    member = member,
+                                    permissions = permissions,
+                                    activities = activities,
+                                    ministries = ministries,
+                                    personal = true,
                                     pendingView = calendarPending,
                                     onPendingViewChange = { calendarPending = it },
                                     onOpenItem = { detailItemId = it.id },
@@ -807,14 +682,45 @@ private fun ChurchApp() {
                                     onEdit = { openFormRequest(FormRequest.Project(it)) },
                                     onOpenActivity = { detailItemId = it.id },
                                 )
+                                AppTab.Worship -> WorshipScreen(
+                                    activities = activities,
+                                    members = members,
+                                    songs = snapshot?.songs.orEmpty(),
+                                    worshipSets = snapshot?.worshipSets.orEmpty(),
+                                    canManage = permissions.canManageWorship,
+                                    onCreateSong = { openFormRequest(FormRequest.Song) },
+                                    onEditRepertoire = { openFormRequest(FormRequest.Repertoire) },
+                                    submitting = submitting,
+                                    onOpenFile = ::openFile,
+                                    onAddSongFiles = { song, files ->
+                                        perform(if (files.size == 1) "Archivo adjuntado" else "${files.size} archivos adjuntados", closeForm = false) {
+                                            files.forEach { SupabaseBackend.uploadSongFile(member, song.id, it) }
+                                        }
+                                    },
+                                    onDeleteSongFile = { file ->
+                                        perform("Archivo eliminado", closeForm = false) { SupabaseBackend.deleteSongFile(file) }
+                                    },
+                                    onError = { message -> coroutineScope.launch { snackbar.showSnackbar(message) } },
+                                    onEditSong = { song -> openFormRequest(FormRequest.EditSong(song.id)) },
+                                    onDeleteSong = { song ->
+                                        perform("\"${song.title}\" se eliminó del catálogo", closeForm = false) {
+                                            SupabaseBackend.deleteWorshipSong(song)
+                                        }
+                                    },
+                                )
+                                AppTab.Users -> PersonnelScreen(
+                                    currentMember = member,
+                                    members = members,
+                                    ministries = ministries,
+                                    onEdit = { openFormRequest(FormRequest.Profile(it)) },
+                                    onCreate = { openFormRequest(FormRequest.NewUser) },
+                                )
                                 AppTab.More -> when (morePage) {
                                     MorePage.Menu -> MoreScreen(
                                         member = member,
                                         ministries = ministries,
                                         unreadNotifications = unread,
-                                        onWorship = { morePage = MorePage.Worship },
                                         onRecords = { morePage = MorePage.Records },
-                                        onPersonnel = { morePage = MorePage.Personnel },
                                         onNotifications = { morePage = MorePage.Notifications },
                                         onChangePassword = { openFormRequest(FormRequest.ChangePassword) },
                                         onPrivacy = { morePage = MorePage.Privacy },
@@ -824,33 +730,6 @@ private fun ChurchApp() {
                                         member = member,
                                         onBack = { morePage = MorePage.Menu },
                                         onError = { message -> coroutineScope.launch { snackbar.showSnackbar(message) } },
-                                    )
-                                    MorePage.Worship -> WorshipScreen(
-                                        activities = activities,
-                                        members = members,
-                                        songs = snapshot?.songs.orEmpty(),
-                                        worshipSets = snapshot?.worshipSets.orEmpty(),
-                                        canManage = permissions.canManageWorship,
-                                        onBack = { morePage = MorePage.Menu },
-                                        onCreateSong = { openFormRequest(FormRequest.Song) },
-                                        onEditRepertoire = { openFormRequest(FormRequest.Repertoire) },
-                                        submitting = submitting,
-                                        onOpenFile = ::openFile,
-                                        onAddSongFiles = { song, files ->
-                                            perform(if (files.size == 1) "Archivo adjuntado" else "${files.size} archivos adjuntados", closeForm = false) {
-                                                files.forEach { SupabaseBackend.uploadSongFile(member, song.id, it) }
-                                            }
-                                        },
-                                        onDeleteSongFile = { file ->
-                                            perform("Archivo eliminado", closeForm = false) { SupabaseBackend.deleteSongFile(file) }
-                                        },
-                                        onError = { message -> coroutineScope.launch { snackbar.showSnackbar(message) } },
-                                        onEditSong = { song -> openFormRequest(FormRequest.EditSong(song.id)) },
-                                        onDeleteSong = { song ->
-                                            perform("\"${song.title}\" se eliminó del catálogo", closeForm = false) {
-                                                SupabaseBackend.deleteWorshipSong(song)
-                                            }
-                                        },
                                     )
                                     MorePage.Records -> RecordsScreen(
                                         member = member,
@@ -873,14 +752,6 @@ private fun ChurchApp() {
                                             perform("Registro eliminado", closeForm = false) { SupabaseBackend.deleteMeetingRecord(record) }
                                         },
                                         onError = { message -> coroutineScope.launch { snackbar.showSnackbar(message) } },
-                                    )
-                                    MorePage.Personnel -> PersonnelScreen(
-                                        currentMember = member,
-                                        members = members,
-                                        ministries = ministries,
-                                        onBack = { morePage = MorePage.Menu },
-                                        onEdit = { openFormRequest(FormRequest.Profile(it)) },
-                                        onCreate = { openFormRequest(FormRequest.NewUser) },
                                     )
                                     MorePage.Notifications -> NotificationsScreen(
                                         notifications = notifications,
@@ -1241,7 +1112,7 @@ private fun ChurchApp() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Unit, onLogout: () -> Unit) {
+private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Unit, onAccount: () -> Unit, onLogout: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
@@ -1299,6 +1170,14 @@ private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Uni
                         if (member.email.isNotBlank()) Text(member.email, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
                     HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text("Mi cuenta") },
+                        leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onAccount()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Cerrar sesión") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null) },
