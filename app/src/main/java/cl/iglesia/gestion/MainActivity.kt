@@ -553,20 +553,28 @@ private fun ChurchApp() {
                 containerColor = AppBackground,
                 snackbarHost = {
                     SnackbarHost(snackbar) { data ->
-                        // Entra desde el borde derecho y se desliza con suavidad hasta quedar casi pegado a la
-                        // izquierda (el Snackbar ya trae 12 dp de aire propio; con el desplazamiento quedan ~8 dp).
+                        // Entra desde el borde derecho con una animación suave y se queda alineado a la derecha
+                        // (el Snackbar ya trae 12 dp de aire propio). Usa el azul de la marca, no el gris por defecto.
                         var visible by remember(data) { mutableStateOf(false) }
                         LaunchedEffect(data) { visible = true }
-                        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                            val fromRight = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() }
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                             AnimatedVisibility(
                                 visible = visible,
                                 enter = slideInHorizontally(
                                     animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
-                                ) { fromRight } + fadeIn(tween(250)),
+                                ) { fullWidth -> fullWidth + with(density) { 16.dp.roundToPx() } } + fadeIn(tween(250)),
                                 exit = ExitTransition.None,
                             ) {
-                                Snackbar(data, modifier = Modifier.offset(x = (-4).dp).widthIn(max = 320.dp))
+                                Snackbar(
+                                    data,
+                                    modifier = Modifier.widthIn(max = 320.dp),
+                                    containerColor = Brand,
+                                    contentColor = Color.White,
+                                    actionColor = Color.White,
+                                    actionContentColor = Color.White,
+                                    dismissActionContentColor = Color.White,
+                                )
                             }
                         }
                     }
