@@ -35,6 +35,8 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Schedule
@@ -50,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -969,6 +972,8 @@ fun ActivityDetailSheet(
     onChangeStatus: (String) -> Unit,
     onOpenFile: (RecordFile) -> Unit = {},
     onAddComment: (String) -> Unit = {},
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
 ) {
     val ministry = ministries.find { it.id == item.ministryId }
     val project = projects.find { it.id == item.projectId }
@@ -1215,6 +1220,45 @@ fun ActivityDetailSheet(
                     OutlinedButton(onClick = { onOpenItem(parent) }, modifier = Modifier.fillMaxWidth()) {
                         Text("Ver actividad: ${parent.title}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+            }
+
+            // Editar y eliminar: solo quien gestiona el ministerio (misma regla que el servidor).
+            // Las reuniones solo se eliminan: su convocatoria no se edita desde aquí.
+            if (canManage) {
+                HorizontalDivider(color = CardBorder)
+                var confirmDelete by remember(item.id) { mutableStateOf(false) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    if (!item.isMeeting) {
+                        OutlinedButton(onClick = onEdit, enabled = !submitting, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Editar")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { confirmDelete = true },
+                        enabled = !submitting,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Danger),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Eliminar")
+                    }
+                }
+                if (confirmDelete) {
+                    ConfirmDialog(
+                        title = if (item.isTask) "¿Eliminar tarea?" else "¿Eliminar actividad?",
+                        message = StagingEdits.deleteMessage(item.title, item.isTask, childTasks.size),
+                        confirmLabel = "Eliminar",
+                        destructive = true,
+                        onConfirm = {
+                            confirmDelete = false
+                            onDelete()
+                        },
+                        onDismiss = { confirmDelete = false },
+                    )
                 }
             }
                 }

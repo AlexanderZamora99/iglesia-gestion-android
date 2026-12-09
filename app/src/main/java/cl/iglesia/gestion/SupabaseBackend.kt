@@ -804,6 +804,97 @@ object SupabaseBackend {
         if (updated.isEmpty()) throw UserFacingException("No tienes permiso para cambiar el estado de esta actividad.")
     }
 
+    /**
+     * Edita una actividad con `editar_actividad_completa` (solo esta, sin tocar la serie). El servidor revisa
+     * el permiso y los datos; sus mensajes técnicos no se muestran tal cual.
+     */
+    suspend fun editActivity(activityId: String, draft: ActivityDraft) {
+        require(draft.assigneeIds.isNotEmpty()) { "Selecciona al menos un responsable." }
+        val edit = StagingEdits.activityEdit(draft, ZoneId.systemDefault())
+        rpcWithFriendlyError("editar la actividad") {
+            client.postgrest.rpc(
+                function = "editar_actividad_completa",
+                parameters = buildJsonObject {
+                    put("p_actividad_id", activityId)
+                    put("p_alcance", StagingEdits.SCOPE_THIS)
+                    put("p_titulo", edit.title)
+                    put("p_tipo", edit.tipo)
+                    put("p_clasificacion", edit.classification)
+                    put("p_proyecto_id", edit.projectId)
+                    put("p_ministerio_id", edit.ministryId)
+                    put("p_descripcion", edit.description)
+                    put("p_lugar", edit.location)
+                    put("p_inicio", edit.start.toString())
+                    put("p_fin", edit.end.toString())
+                    putJsonArray("p_responsables") { edit.responsibles.forEach { add(it) } }
+                    put("p_predicador_id", edit.preacherId)
+                    put("p_director_alabanza_id", edit.worshipLeaderId)
+                },
+            ).decodeAs<Int>()
+        }
+    }
+
+    /** Borra una actividad (y sus tareas) con `eliminar_actividad`, solo esta. */
+    suspend fun deleteActivity(activityId: String) {
+        rpcWithFriendlyError("eliminar la actividad") {
+            client.postgrest.rpc(
+                function = "eliminar_actividad",
+                parameters = buildJsonObject {
+                    put("p_actividad_id", activityId)
+                    put("p_alcance", StagingEdits.SCOPE_THIS)
+                },
+            ).decodeAs<Int>()
+        }
+    }
+
+    /** Edita una tarea con `editar_tarea_completa` (solo esta). */
+    suspend fun editTask(taskId: String, draft: TaskDraft) {
+        val edit = StagingEdits.taskEdit(draft)
+        rpcWithFriendlyError("editar la tarea") {
+            client.postgrest.rpc(
+                function = "editar_tarea_completa",
+                parameters = buildJsonObject {
+                    put("p_tarea_id", taskId)
+                    put("p_alcance", StagingEdits.SCOPE_THIS)
+                    put("p_titulo", edit.title)
+                    put("p_instrucciones", edit.instructions)
+                    put("p_prioridad", edit.priority)
+                    put("p_fecha_limite", edit.dueAt?.toString())
+                    put("p_actividad_id", edit.activityId)
+                    put("p_responsable_id", edit.assigneeId)
+                },
+            ).decodeAs<Int>()
+        }
+    }
+
+    /** Borra una tarea con `eliminar_tarea`, solo esta. */
+    suspend fun deleteTask(taskId: String) {
+        rpcWithFriendlyError("eliminar la tarea") {
+            client.postgrest.rpc(
+                function = "eliminar_tarea",
+                parameters = buildJsonObject {
+                    put("p_tarea_id", taskId)
+                    put("p_alcance", StagingEdits.SCOPE_THIS)
+                },
+            ).decodeAs<Int>()
+        }
+    }
+
+    /** Ejecuta un RPC de edición o borrado y traduce sus fallos a un mensaje claro en español. */
+    private suspend fun rpcWithFriendlyError(action: String, block: suspend () -> Int) {
+        val changed = try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // Solo un error del servidor (RestException) trae un mensaje pensado para mostrar.
+            val serverMessage = (error as? io.github.jan.supabase.exceptions.RestException)?.message
+            throw UserFacingException(StagingEdits.failureMessage(action, serverMessage))
+        }
+        // 0 filas sin error: no había nada que cambiar.
+        if (changed <= 0) throw UserFacingException(StagingEdits.failureMessage(action, "no existe"))
+    }
+
     suspend fun createTask(currentMember: Member, draft: TaskDraft) {
         require(currentMember.isPastor || currentMember.isMinistryLeader) {
             "Solo el Pastor/Administrador o el Líder de ministerio puede asignar tareas."
