@@ -166,6 +166,8 @@ fun ActivityForm(
     error: String?,
     onDismiss: () -> Unit,
     onSubmit: (ActivityDraft) -> Unit,
+    /** Si viene una actividad, el formulario la edita en vez de crear una nueva. */
+    existing: ChurchActivity? = null,
 ) {
     val availableMinistries = if (currentMember.isPastor) ministries else ministries.filter { it.id in currentMember.ledMinistryIds }
     // Solo el Pastor crea actividades de proyecto o individuales (RLS de `actividad`).
@@ -177,19 +179,24 @@ fun ActivityForm(
     val openProjects = projects.filter { it.status != "completed" }
     val types = ActivityTypes.all.filter { it != ActivityTypes.ENSAYO || permissions.canManageWorship }
 
-    var title by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
-    var category by rememberSaveable { mutableStateOf(ActivityTypes.LIBRE) }
-    var classification by rememberSaveable { mutableStateOf(classifications.first()) }
-    var ministryId by rememberSaveable { mutableStateOf(availableMinistries.singleOrNull()?.id) }
-    var projectId by rememberSaveable { mutableStateOf<String?>(null) }
-    var date by rememberSaveable { mutableStateOf(LocalDate.now()) }
-    var startTime by rememberSaveable { mutableStateOf(LocalTime.of(19, 0)) }
-    var endTime by rememberSaveable { mutableStateOf(LocalTime.of(21, 0)) }
-    var location by rememberSaveable { mutableStateOf("") }
-    var preacherId by rememberSaveable { mutableStateOf<String?>(null) }
-    var worshipLeaderId by rememberSaveable { mutableStateOf<String?>(null) }
-    var assignees by remember { mutableStateOf(setOf<String>()) }
+    val editing = existing != null
+    val existingStart = existing?.time?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    val existingEnd = existing?.endTime?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+    var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
+    var description by rememberSaveable { mutableStateOf(existing?.description.orEmpty()) }
+    var category by rememberSaveable { mutableStateOf(existing?.category?.ifBlank { null } ?: ActivityTypes.LIBRE) }
+    var classification by rememberSaveable {
+        mutableStateOf(existing?.classification?.takeIf { it in classifications } ?: classifications.first())
+    }
+    var ministryId by rememberSaveable { mutableStateOf(existing?.ministryId ?: availableMinistries.singleOrNull()?.id) }
+    var projectId by rememberSaveable { mutableStateOf(existing?.projectId) }
+    var date by rememberSaveable { mutableStateOf(existing?.date ?: LocalDate.now()) }
+    var startTime by rememberSaveable { mutableStateOf(existingStart ?: LocalTime.of(19, 0)) }
+    var endTime by rememberSaveable { mutableStateOf(existingEnd ?: existingStart?.plusHours(1) ?: LocalTime.of(21, 0)) }
+    var location by rememberSaveable { mutableStateOf(existing?.location.orEmpty()) }
+    var preacherId by rememberSaveable { mutableStateOf(existing?.preacherId) }
+    var worshipLeaderId by rememberSaveable { mutableStateOf(existing?.worshipLeaderId) }
+    var assignees by remember { mutableStateOf(existing?.assigneeIds?.toSet().orEmpty()) }
 
     fun selectCategory(value: String) {
         category = value
@@ -220,8 +227,8 @@ fun ActivityForm(
     val canSubmit = title.isNotBlank() && timesValid && targetValid && cultoValid && selectedAssignees.isNotEmpty()
 
     FullScreenForm(
-        title = "Nueva actividad",
-        confirmLabel = "Crear actividad",
+        title = if (editing) "Editar actividad" else "Nueva actividad",
+        confirmLabel = if (editing) "Guardar cambios" else "Crear actividad",
         canConfirm = canSubmit,
         submitting = submitting,
         error = error,
@@ -412,29 +419,35 @@ fun TaskForm(
     error: String?,
     onDismiss: () -> Unit,
     onSubmit: (TaskDraft) -> Unit,
+    /** Si viene una tarea, el formulario la edita en vez de crear una nueva. */
+    existing: ChurchActivity? = null,
 ) {
     val today = LocalDate.now()
     val parents = activities
         .filter { it.kind == ItemKind.Activity && currentMember.canManageMinistry(it.ministryId) }
         .filter { it.id == initialActivityId || !it.date.isBefore(today.minusDays(7)) }
         .sortedBy(ChurchActivity::date)
-    var activityId by rememberSaveable { mutableStateOf(initialActivityId ?: parents.firstOrNull()?.id) }
-    var title by rememberSaveable { mutableStateOf("") }
-    var instructions by rememberSaveable { mutableStateOf("") }
-    var assigneeId by rememberSaveable { mutableStateOf<String?>(null) }
-    var priority by rememberSaveable { mutableStateOf("medium") }
-    var dueDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
-    var dueTime by rememberSaveable { mutableStateOf(LocalTime.of(18, 0)) }
+    val editing = existing != null
+    val existingDue = existing?.dueAt?.atZoneSameInstant(ZoneId.systemDefault())?.toLocalDateTime()
+    var activityId by rememberSaveable { mutableStateOf(existing?.parentActivityId ?: initialActivityId ?: parents.firstOrNull()?.id) }
+    var title by rememberSaveable { mutableStateOf(existing?.title.orEmpty()) }
+    var instructions by rememberSaveable { mutableStateOf(existing?.description.orEmpty()) }
+    var assigneeId by rememberSaveable { mutableStateOf(existing?.assigneeIds?.firstOrNull()) }
+    var priority by rememberSaveable { mutableStateOf(existing?.priority ?: "medium") }
+    var dueDate by rememberSaveable { mutableStateOf(existingDue?.toLocalDate()) }
+    var dueTime by rememberSaveable { mutableStateOf(existingDue?.toLocalTime() ?: LocalTime.of(18, 0)) }
     var comments by rememberSaveable { mutableStateOf("") }
     val parent = parents.firstOrNull { it.id == activityId }
     val eligible = members.filter {
         it.active && (currentMember.isPastor || (parent?.ministryId != null && parent.ministryId in it.ministryIds))
     }
-    val canSubmit = parent != null && title.isNotBlank() && instructions.isNotBlank() && eligible.any { it.id == assigneeId }
+    // Al editar, el servidor exige la fecha límite (al crear es opcional).
+    val canSubmit = parent != null && title.isNotBlank() && instructions.isNotBlank() &&
+        eligible.any { it.id == assigneeId } && (!editing || dueDate != null)
 
     FullScreenForm(
-        title = "Nueva tarea",
-        confirmLabel = "Asignar tarea",
+        title = if (editing) "Editar tarea" else "Nueva tarea",
+        confirmLabel = if (editing) "Guardar cambios" else "Asignar tarea",
         canConfirm = canSubmit,
         submitting = submitting,
         error = error,
@@ -461,7 +474,7 @@ fun TaskForm(
         FieldLabel("Actividad", required = true)
         if (parents.isEmpty()) {
             MessageBanner("Primero crea una actividad en un ministerio que gestiones.", BannerTone.Info)
-        } else if (initialActivityId != null && parent != null) {
+        } else if ((editing || initialActivityId != null) && parent != null) {
             Text("${parent.title} · ${parent.date.shortLabel()}", style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
         } else {
             ChoiceChips(parents, parent, { "${it.date.shortLabel()} · ${it.title}" }, {
@@ -480,12 +493,20 @@ fun TaskForm(
         }
         FieldLabel("Prioridad", required = true)
         ChoiceChips(listOf("high", "medium", "low"), priority, { it.toPriorityLabel() }, { priority = it })
-        DateField("Fecha límite (opcional)", dueDate, { dueDate = it }, clearable = true)
+        DateField(
+            if (editing) "Fecha límite *" else "Fecha límite (opcional)",
+            dueDate,
+            { dueDate = it },
+            clearable = !editing,
+        )
+        if (editing && dueDate == null) FieldError("Indica la fecha límite para guardar los cambios.")
         if (dueDate != null) {
             TimeField("Hora límite", dueTime, { dueTime = it })
             Text("La tarea aparecerá en el calendario personal del responsable.", style = MaterialTheme.typography.bodySmall, color = TextMuted)
         }
-        TextInput(comments, { comments = it }, "Comentario inicial (opcional)", singleLine = false, minLines = 2)
+        if (!editing) {
+            TextInput(comments, { comments = it }, "Comentario inicial (opcional)", singleLine = false, minLines = 2)
+        }
     }
 }
 

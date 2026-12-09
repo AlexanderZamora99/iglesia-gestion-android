@@ -141,6 +141,10 @@ sealed interface FormRequest {
     data object NewUser : FormRequest
     data object ChangePassword : FormRequest
     data class EditAssignees(val itemId: String) : FormRequest
+    /** Editar los datos de una actividad (solo esta; no toca series). */
+    data class EditActivity(val itemId: String) : FormRequest
+    /** Editar los datos de una tarea. */
+    data class EditTask(val itemId: String) : FormRequest
     data class AddMember(val ministryId: String) : FormRequest
 }
 
@@ -821,6 +825,23 @@ private fun ChurchApp() {
                             detailItemId = null
                             openFormRequest(FormRequest.EditAssignees(item.id))
                         },
+                        onEdit = {
+                            detailItemId = null
+                            openFormRequest(if (item.isTask) FormRequest.EditTask(item.id) else FormRequest.EditActivity(item.id))
+                        },
+                        onDelete = {
+                            if (item.isTask) {
+                                perform("Tarea eliminada", closeForm = false) {
+                                    SupabaseBackend.deleteTask(item.id)
+                                    detailItemId = null
+                                }
+                            } else {
+                                perform("Actividad eliminada", closeForm = false) {
+                                    SupabaseBackend.deleteActivity(item.id)
+                                    detailItemId = null
+                                }
+                            }
+                        },
                         onOpenFile = ::openFile,
                         onAddComment = { text ->
                             perform("Comentario agregado", closeForm = false) {
@@ -869,6 +890,47 @@ private fun ChurchApp() {
                         perform("Actividad creada") { SupabaseBackend.createActivity(member, draft) }
                     },
                 )
+                is FormRequest.EditActivity -> {
+                    val item = activities.firstOrNull { it.id == request.itemId }
+                    if (item == null || item.isTask || item.isMeeting) {
+                        LaunchedEffect(request) { openForm = null }
+                    } else {
+                        ActivityForm(
+                            existing = item,
+                            ministries = ministries,
+                            members = members,
+                            projects = projects,
+                            currentMember = member,
+                            permissions = permissions,
+                            submitting = submitting,
+                            error = formError,
+                            onDismiss = { openForm = null },
+                            onSubmit = { draft ->
+                                perform("Actividad actualizada") { SupabaseBackend.editActivity(item.id, draft) }
+                            },
+                        )
+                    }
+                }
+                is FormRequest.EditTask -> {
+                    val item = activities.firstOrNull { it.id == request.itemId }
+                    if (item == null || !item.isTask) {
+                        LaunchedEffect(request) { openForm = null }
+                    } else {
+                        TaskForm(
+                            existing = item,
+                            initialActivityId = item.parentActivityId,
+                            activities = activities,
+                            members = members,
+                            currentMember = member,
+                            submitting = submitting,
+                            error = formError,
+                            onDismiss = { openForm = null },
+                            onSubmit = { draft ->
+                                perform("Tarea actualizada") { SupabaseBackend.editTask(item.id, draft) }
+                            },
+                        )
+                    }
+                }
                 FormRequest.Meeting -> MeetingForm(
                     ministries = ministries,
                     members = members,
