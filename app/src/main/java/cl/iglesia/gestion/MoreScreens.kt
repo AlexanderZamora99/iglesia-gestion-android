@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -54,6 +55,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,13 +78,14 @@ fun MoreScreen(
     onChangePassword: () -> Unit,
     onPrivacy: () -> Unit,
     onLogout: () -> Unit,
+    activeMembers: Int? = null,
+    onUsers: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenHeader("Cuenta", "Mi cuenta") }
         item {
             AppCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,6 +108,22 @@ fun MoreScreen(
                         if (member.email.isNotBlank()) Text(member.email, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
                 }
+            }
+        }
+        // Administración: solo quien administra usuarios (activeMembers != null). Usuarios ya no va en la barra.
+        if (activeMembers != null) {
+            item {
+                MoreGroup(
+                    "Administración",
+                    listOf(
+                        MoreEntry(
+                            Icons.Outlined.Groups,
+                            "Usuarios",
+                            if (activeMembers == 1) "1 miembro" else "$activeMembers miembros",
+                            onClick = onUsers,
+                        ),
+                    ),
+                )
             }
         }
         item {
@@ -448,10 +471,11 @@ fun PersonnelScreen(
     ) {
         onBack?.let { item { BackLink(it) } }
         item {
-            ScreenHeader(
-                if (currentMember.isPastor) "Administración" else "Directorio",
-                if (currentMember.isPastor) "Usuarios" else "Personal",
+            // El nombre de la sección ya va en la barra azul; aquí queda solo la ayuda.
+            Text(
                 if (currentMember.isPastor) "Crea cuentas y toca a una persona para gestionar su rol, ministerios y acceso." else "Personas visibles según tus permisos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
             )
         }
         if (currentMember.isPastor) {
@@ -546,8 +570,12 @@ fun NotificationsScreen(
     onMarkAllRead: () -> Unit,
     onOpenItem: (String) -> Unit,
 ) {
-    val unread = notifications.filter { !it.read }
-    val read = notifications.filter { it.read }
+    val unreadCount = notifications.count { !it.read }
+    // Filtro: "Sin leer" o "Todos". Arranca en "Sin leer" si hay algo pendiente.
+    var onlyUnread by rememberSaveable { mutableStateOf(unreadCount > 0) }
+    val shown = if (onlyUnread) notifications.filter { !it.read } else notifications
+    val today = LocalDate.now()
+    val groups = shown.groupBy { it.dayGroup(today) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
@@ -555,33 +583,74 @@ fun NotificationsScreen(
     ) {
         item { BackLink(onBack) }
         item {
-            Row(verticalAlignment = Alignment.Bottom) {
-                ScreenHeader("Notificaciones", "Avisos", modifier = Modifier.weight(1f))
-                if (unread.isNotEmpty()) {
-                    TextButton(onClick = onMarkAllRead, enabled = !submitting) {
-                        Icon(Icons.Outlined.DoneAll, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Marcar todo")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = onlyUnread,
+                    onClick = { onlyUnread = true },
+                    label = { Text(if (unreadCount > 0) "Sin leer ($unreadCount)" else "Sin leer") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Brand, selectedLabelColor = Color.White),
+                )
+                FilterChip(
+                    selected = !onlyUnread,
+                    onClick = { onlyUnread = false },
+                    label = { Text("Todos") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Brand, selectedLabelColor = Color.White),
+                )
+                Spacer(Modifier.weight(1f))
+                if (unreadCount > 0) {
+                    TextButton(onClick = onMarkAllRead, enabled = !submitting) { Text("Marcar todo leído") }
+                }
+            }
+        }
+        if (shown.isEmpty()) {
+            item {
+                EmptyState(
+                    if (onlyUnread) "Estás al día" else "Sin avisos",
+                    if (onlyUnread) "No tienes avisos sin leer." else "Las notificaciones dirigidas a tu cuenta aparecerán aquí.",
+                    Icons.Outlined.NotificationsNone,
+                )
+            }
+        }
+        NoticeDay.entries.forEach { day ->
+            val dayItems = groups[day].orEmpty()
+            if (dayItems.isNotEmpty()) {
+                item(key = "d-" + day.name) {
+                    Text(
+                        day.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+                    )
+                }
+                item(key = "c-" + day.name) {
+                    // Una sola tarjeta por día, con filas de dos líneas separadas por una raya fina.
+                    AppCard(contentPadding = 0.dp) {
+                        dayItems.forEachIndexed { index, notification ->
+                            if (index > 0) HorizontalDivider(color = MutedSurface)
+                            NotificationRow(notification, submitting, onMarkRead, onOpenItem)
+                        }
                     }
                 }
             }
         }
-        if (notifications.isEmpty()) {
-            item { EmptyState("Sin avisos", "Las notificaciones dirigidas a tu cuenta aparecerán aquí.", Icons.Outlined.NotificationsNone) }
-        }
-        if (unread.isNotEmpty()) {
-            item { SectionHeader("Sin leer (${unread.size})") }
-            items(unread, key = { it.id }) { NotificationCard(it, submitting, onMarkRead, onOpenItem) }
-        }
-        if (read.isNotEmpty()) {
-            item { SectionHeader("Anteriores") }
-            items(read, key = { it.id }) { NotificationCard(it, submitting, onMarkRead, onOpenItem) }
-        }
+    }
+}
+
+/** Grupos por día de los avisos. */
+private enum class NoticeDay(val title: String) { Today("Hoy"), Yesterday("Ayer"), Week("Esta semana"), Older("Anteriores") }
+
+private fun ChurchNotification.dayGroup(today: LocalDate): NoticeDay {
+    val day = createdAt?.atZoneSameInstant(java.time.ZoneId.systemDefault())?.toLocalDate() ?: return NoticeDay.Older
+    return when {
+        day == today -> NoticeDay.Today
+        day == today.minusDays(1) -> NoticeDay.Yesterday
+        day.isAfter(today.minusDays(7)) -> NoticeDay.Week
+        else -> NoticeDay.Older
     }
 }
 
 @Composable
-private fun NotificationCard(
+private fun NotificationRow(
     notification: ChurchNotification,
     submitting: Boolean,
     onMarkRead: (String) -> Unit,
@@ -593,33 +662,44 @@ private fun NotificationCard(
         NotificationKind.System -> Icons.Outlined.Campaign
     }
     val itemId = notification.itemId
-    AppCard(
-        onClick = if (submitting || (notification.read && itemId == null)) null else ({
-            if (!notification.read) onMarkRead(notification.id)
-            itemId?.let(onOpenItem)
-        }),
-        containerColor = if (notification.read) Color.White else GoldSurface,
-        contentPadding = 14.dp,
+    val clickable = !submitting && !(notification.read && itemId == null)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (clickable) {
+                    Modifier.clickable(onClickLabel = if (itemId != null) "Abrir" else "Marcar como leído") {
+                        if (!notification.read) onMarkRead(notification.id)
+                        itemId?.let(onOpenItem)
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconBadge(icon, tint = if (notification.read) TextMuted else GoldText, container = if (notification.read) MutedSurface else Color.White, size = 36.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).heightIn(min = 36.dp)) {
-                Text(notification.message, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    listOfNotNull(notification.kind.label(), notification.createdAt?.relativeLabel()).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
-                if (!notification.read || itemId != null) {
-                    Text(
-                        if (itemId == null) "Toca para marcar como leído" else if (notification.read) "Toca para abrir" else "Toca para abrir y marcar como leído",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GoldText,
-                    )
-                }
-            }
+        IconBadge(icon, tint = if (notification.read) TextMuted else Brand, container = if (notification.read) MutedSurface else BrandSurface, size = 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                notification.message,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (notification.read) FontWeight.Normal else FontWeight.SemiBold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(notification.kind.label(), notification.createdAt?.relativeLabel()).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!notification.read) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Brand).semantics { contentDescription = "Sin leer" })
         }
     }
 }
