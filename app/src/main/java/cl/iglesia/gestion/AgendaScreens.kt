@@ -466,7 +466,7 @@ private fun ChurchActivity.typeSymbol(ministry: Ministry?): String = when {
     category == ActivityTypes.ENSAYO -> "♫"
     category == ActivityTypes.ASEO -> "✦"
     category == ActivityTypes.LEADERS_MEETING -> "◎"
-    else -> ministry?.icon ?: "▣"
+    else -> ministry?.badge ?: "▣"
 }
 
 // Agenda -------------------------------------------------------------------------
@@ -529,26 +529,8 @@ fun CalendarScreen(
         ) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
-                    Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        IconBadge(Icons.Outlined.CalendarMonth, tint = Brand, container = BrandContainer, size = 48.dp)
-                        ScreenHeader(
-                            "Calendario",
-                            when {
-                                showingPending -> "Mi cronograma"
-                                personal -> "Mi cronograma"
-                                else -> "Cronograma general"
-                            },
-                            when {
-                                showingPending -> "Tus actividades y tareas asignadas, ordenadas por fecha."
-                                personal -> "Lo que tienes asignado o donde participas, ordenado por fecha."
-                                else -> "Todas las actividades de la iglesia que puedes ver, ordenadas por fecha."
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
                     if (personal) {
                         // Cronograma y Mi cron. ya son pestañas aparte: aquí solo se elige entre ver por día o los pendientes.
-                        Spacer(Modifier.height(12.dp))
                         val modes = listOf("Por día", "Pendientes")
                         AppCard(contentPadding = 8.dp) {
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -580,14 +562,25 @@ fun CalendarScreen(
                     val groupItems = pendingGroups[group].orEmpty()
                     if (groupItems.isNotEmpty()) {
                         item(key = "g-" + group.name) {
-                            Text(
-                                "${group.title} (${groupItems.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (group == PendingGroup.Overdue) Danger else TextPrimary,
-                                modifier = Modifier
-                                    .padding(horizontal = 16.dp)
-                                    .semantics { heading() },
-                            )
+                            // Título del grupo con un punto de color y el contador: "Vencidas · 2".
+                            val dot = when (group) {
+                                PendingGroup.Overdue -> Danger
+                                PendingGroup.Today -> Brand
+                                PendingGroup.Soon -> Gold
+                                PendingGroup.Later -> TextMuted
+                            }
+                            Row(
+                                Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).semantics(mergeDescendants = true) { heading() },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "${group.title} · ${groupItems.size}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (group == PendingGroup.Overdue) Danger else TextPrimary,
+                                )
+                            }
                         }
                         items(groupItems, key = { "pg-" + it.kind.name + it.id }) { item ->
                             Box(Modifier.padding(horizontal = 16.dp)) {
@@ -1292,7 +1285,7 @@ fun RepertoireList(
                         Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
                 }
-                Pill("Tono ${entry.key}", Brand, BrandSurface)
+                if (entry.key.isNotBlank()) Pill("Tono ${entry.key}", Brand, BrandSurface)
                 if (song?.referenceUrl?.startsWith("https://") == true) {
                     TextButton(onClick = { runCatching { uriHandler.openUri(song.referenceUrl) } }) { Text("Versión") }
                 }
