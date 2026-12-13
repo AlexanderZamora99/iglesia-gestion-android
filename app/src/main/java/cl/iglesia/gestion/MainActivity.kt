@@ -85,6 +85,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -463,33 +465,11 @@ private fun ChurchApp() {
             )
             // Si la pestaña guardada ya no existe para este rol, se vuelve a la de entrada (solo con los datos cargados).
             LaunchedEffect(tabs, snapshot != null) {
-                if (snapshot != null) currentTab = AppNavigation.resolve(currentTab, tabs)
+                if (snapshot != null) currentTab = AppNavigation.resolve(currentTab, tabs, canManageUsers = member.isPastor)
             }
 
-            // Al entrar, un mensaje breve con lo que hay sin leer; si son muchos, lo dice con claridad.
-            var announcedFor by rememberSaveable { mutableStateOf<String?>(null) }
-            LaunchedEffect(snapshot != null, member.id) {
-                if (snapshot != null && announcedFor != member.id) {
-                    announcedFor = member.id
-                    if (unread > 0) {
-                        val text = when {
-                            unread >= MANY_UNREAD -> "Tienes muchos avisos sin leer ($unread)"
-                            unread == 1 -> "Tienes 1 aviso sin leer"
-                            else -> "Tienes $unread avisos sin leer"
-                        }
-                        val result = snackbar.showSnackbar(
-                            text,
-                            actionLabel = "Ver",
-                            withDismissAction = true,
-                            duration = SnackbarDuration.Long,
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            currentTab = AppTab.More
-                            morePage = MorePage.Notifications
-                        }
-                    }
-                }
-            }
+            // Franja de avisos sin leer en Mi cronograma: delgada y se puede cerrar (ya no es un mensaje que tapa).
+            var unreadStripClosed by rememberSaveable(member.id) { mutableStateOf(false) }
 
             /** Ejecuta una escritura, recarga los datos y solo informa éxito si persistió. */
             fun perform(successMessage: String, closeForm: Boolean = true, block: suspend () -> Unit) {
@@ -552,6 +532,11 @@ private fun ChurchApp() {
             BackHandler(enabled = currentTab != AppNavigation.landing && (currentTab != AppTab.More || morePage == MorePage.Menu)) {
                 currentTab = AppNavigation.landing
             }
+            // Usuarios se abre desde Mi cuenta: "atrás" vuelve a Mi cuenta.
+            BackHandler(enabled = currentTab == AppTab.Users) {
+                currentTab = AppTab.More
+                morePage = MorePage.Menu
+            }
 
             Scaffold(
                 containerColor = AppBackground,
@@ -586,6 +571,16 @@ private fun ChurchApp() {
                 topBar = {
                     ChurchTopBar(
                         member = member,
+                        title = if (currentTab == AppTab.More) {
+                            when (morePage) {
+                                MorePage.Menu -> "Mi cuenta"
+                                MorePage.Notifications -> "Avisos"
+                                MorePage.Records -> "Registros de reuniones"
+                                MorePage.Privacy -> "Privacidad y datos"
+                            }
+                        } else {
+                            AppNavigation.title(currentTab)
+                        },
                         unread = unread,
                         onNotifications = {
                             currentTab = AppTab.More
@@ -595,7 +590,6 @@ private fun ChurchApp() {
                             currentTab = AppTab.More
                             morePage = MorePage.Menu
                         },
-                        onLogout = { confirmLogout = true },
                     )
                 },
                 bottomBar = { WebBottomBar(tabs, currentTab) { currentTab = it } },
@@ -619,8 +613,15 @@ private fun ChurchApp() {
                     modifier = Modifier.fillMaxSize().padding(padding),
                 ) {
                     Column(Modifier.fillMaxSize()) {
-                        if (modulesLoading && snapshot == null) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth(), color = BrandLight, trackColor = BrandSurface)
+                        if (currentTab == AppTab.MySchedule && unread > 0 && !unreadStripClosed && snapshot != null) {
+                            UnreadStrip(
+                                unread = unread,
+                                onOpen = {
+                                    currentTab = AppTab.More
+                                    morePage = MorePage.Notifications
+                                },
+                                onClose = { unreadStripClosed = true },
+                            )
                         }
                         moduleError?.let {
                             MessageBanner(
@@ -632,6 +633,11 @@ private fun ChurchApp() {
                             )
                         }
                         Box(Modifier.weight(1f)) {
+                            // Primera carga: pantalla esqueleto en vez de listas vacías (Mi cuenta ya tiene sus datos).
+                            val needsData = !(currentTab == AppTab.More && morePage != MorePage.Notifications)
+                            if (snapshot == null && modulesLoading && needsData) {
+                                LoadingSkeleton()
+                            } else
                             // Cambio de pestaña con un fundido corto en lugar de un salto brusco.
                             Crossfade(targetState = currentTab, animationSpec = tween(180), label = "tab") { tab ->
                             when (tab) {
@@ -737,6 +743,8 @@ private fun ChurchApp() {
                                         onChangePassword = { openFormRequest(FormRequest.ChangePassword) },
                                         onPrivacy = { morePage = MorePage.Privacy },
                                         onLogout = { confirmLogout = true },
+                                        activeMembers = if (member.isPastor) members.size else null,
+                                        onUsers = { currentTab = AppTab.Users },
                                     )
                                     MorePage.Privacy -> PrivacyScreen(
                                         member = member,
@@ -1180,31 +1188,48 @@ private fun ChurchApp() {
     }
 }
 
+/** Franja delgada con los avisos sin leer: "Ver" abre Avisos y la X la cierra. */
+@Composable
+private fun UnreadStrip(unread: Int, onOpen: () -> Unit, onClose: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(BrandContainer).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            if (unread == 1) "Tienes 1 aviso sin leer" else "Tienes $unread avisos sin leer",
+            color = BrandDark,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.material3.TextButton(onClick = onOpen) { Text("Ver", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Outlined.Close, contentDescription = "Cerrar aviso", tint = BrandDark)
+        }
+    }
+}
+
+/** Barra superior azul: emblema, nombre de la sección, campana de avisos y avatar que abre Mi cuenta. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Unit, onAccount: () -> Unit, onLogout: () -> Unit) {
-    var menuOpen by remember { mutableStateOf(false) }
+private fun ChurchTopBar(member: Member, title: String, unread: Int, onNotifications: () -> Unit, onAccount: () -> Unit) {
     TopAppBar(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                // Emblema de la marca (llama en círculo azul), el mismo de la web. El aro del dibujo es
-                // transparente, así que va sobre un círculo blanco para que se vea también sobre la barra azul.
-                // Es decorativo: el lector de pantalla lee solo el nombre.
+                // Emblema de la marca sobre un círculo blanco; decorativo, el lector de pantalla lee la sección.
                 Image(
                     painter = painterResource(R.drawable.logo_emblem),
                     contentDescription = null,
-                    modifier = Modifier.size(40.dp).clip(CircleShape).background(Color.White).clearAndSetSemantics {},
+                    modifier = Modifier.size(32.dp).clip(CircleShape).background(Color.White).clearAndSetSemantics {},
                 )
-                Spacer(Modifier.width(10.dp))
-                // Como en la web: "IGLESIA" liviano arriba y "CMAA" en negrita debajo.
-                Column {
-                    Text("IGLESIA", color = Color.White, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, lineHeight = 16.sp))
-                    Text(
-                        "CMAA",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                    )
-                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    title,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    modifier = Modifier.semantics { heading() },
+                )
             }
         },
         actions = {
@@ -1221,41 +1246,15 @@ private fun ChurchTopBar(member: Member, unread: Int, onNotifications: () -> Uni
                     )
                 }
             }
-            Box {
-                IconButton(
-                    onClick = { menuOpen = true },
-                    modifier = Modifier.semantics { contentDescription = "Menú de cuenta de ${member.name}" },
+            IconButton(
+                onClick = onAccount,
+                modifier = Modifier.semantics { contentDescription = "Mi cuenta de ${member.name}" },
+            ) {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(Gold).clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(42.dp).clip(CircleShape).background(Gold).clearAndSetSemantics {},
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(member.initials, color = Brand, style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(min = 200.dp)) {
-                        Text(member.name, style = MaterialTheme.typography.titleSmall)
-                        Text(member.role, style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                        if (member.email.isNotBlank()) Text(member.email, style = MaterialTheme.typography.bodySmall, color = TextMuted)
-                    }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Mi cuenta") },
-                        leadingIcon = { Icon(Icons.Outlined.Person, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onAccount()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Cerrar sesión") },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onLogout()
-                        },
-                    )
+                    Text(member.initials, color = Brand, style = MaterialTheme.typography.labelLarge)
                 }
             }
         },
