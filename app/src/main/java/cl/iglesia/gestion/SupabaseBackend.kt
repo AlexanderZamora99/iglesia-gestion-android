@@ -1330,7 +1330,8 @@ private fun String.ministryIcon(): String = when {
     contains("juventud", ignoreCase = true) -> "⚡"
     contains("niñ", ignoreCase = true) -> "☺"
     contains("mujer", ignoreCase = true) || contains("damas", ignoreCase = true) -> "❀"
-    else -> "✝"
+    // Sin ícono conocido: la pantalla muestra las iniciales del ministerio (ver Ministry.badge).
+    else -> ""
 }
 
 /** La base guarda "scheduled" como estado inicial de actividades y reuniones. */
