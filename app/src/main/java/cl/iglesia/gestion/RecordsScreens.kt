@@ -159,13 +159,6 @@ fun RecordsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { BackLink(onBack) }
-            item {
-                ScreenHeader(
-                    "Después de cada reunión",
-                    "Registros de reuniones",
-                    "Resúmenes y archivos visibles solo para quienes tienen permiso.",
-                )
-            }
             if (records.isEmpty()) {
                 item {
                     EmptyState(
