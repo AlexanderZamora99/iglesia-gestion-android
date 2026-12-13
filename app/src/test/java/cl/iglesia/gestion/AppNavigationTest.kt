@@ -37,10 +37,10 @@ class AppNavigationTest {
         worshipLeaderId = worshipLeaderId,
     )
 
-    @Test fun pastorSeesAllSixTabsInTheWebOrder() {
+    @Test fun pastorSeesFiveTabsInTheWebOrder() {
         val tabs = AppNavigation.visibleTabs(member(Roles.PASTOR), canViewWorship = true)
         assertEquals(
-            listOf(AppTab.Schedule, AppTab.MySchedule, AppTab.Ministries, AppTab.Worship, AppTab.Users, AppTab.Projects),
+            listOf(AppTab.Schedule, AppTab.MySchedule, AppTab.Ministries, AppTab.Worship, AppTab.Projects),
             tabs,
         )
     }
@@ -50,7 +50,8 @@ class AppNavigationTest {
         assertEquals(listOf(AppTab.Schedule, AppTab.MySchedule, AppTab.Ministries, AppTab.Projects), tabs)
     }
 
-    @Test fun usersIsOnlyForThePastor() {
+    @Test fun usersIsNeverInTheBar() {
+        assertFalse(AppTab.Users in AppNavigation.visibleTabs(member(Roles.PASTOR), canViewWorship = true))
         assertFalse(AppTab.Users in AppNavigation.visibleTabs(member(Roles.MINISTRY_LEADER), canViewWorship = true))
         assertFalse(AppTab.Users in AppNavigation.visibleTabs(member(Roles.LEADER), canViewWorship = true))
     }
@@ -94,6 +95,12 @@ class AppNavigationTest {
         val tabs = AppNavigation.visibleTabs(member(Roles.LEADER), canViewWorship = false)
         assertEquals(AppTab.Projects, AppNavigation.resolve(AppTab.Projects, tabs))
         assertEquals(AppTab.More, AppNavigation.resolve(AppTab.More, tabs))
+    }
+
+    @Test fun usersIsKeptOnlyForWhoManagesUsers() {
+        val tabs = AppNavigation.visibleTabs(member(Roles.PASTOR), canViewWorship = true)
+        assertEquals(AppTab.Users, AppNavigation.resolve(AppTab.Users, tabs, canManageUsers = true))
+        assertEquals(AppNavigation.landing, AppNavigation.resolve(AppTab.Users, tabs, canManageUsers = false))
     }
 
     @Test fun theLandingIsMySchedule() {
