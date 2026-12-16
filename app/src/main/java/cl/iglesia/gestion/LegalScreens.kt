@@ -381,7 +381,6 @@ fun PrivacyScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item { BackLink(onBack) }
-        item { ScreenHeader("Tu cuenta", "Privacidad y datos") }
         item { LegalOption(Icons.Outlined.PrivacyTip, "Política de Privacidad", "Qué datos usamos y para qué") { reading = LegalDocument.Privacy } }
         item { LegalOption(Icons.Outlined.Gavel, "Términos y Condiciones", "Reglas de uso de la aplicación") { reading = LegalDocument.Terms } }
         item { LegalOption(Icons.Outlined.Code, "Licencias de código abierto", "Componentes de terceros que usa la app") { reading = LegalDocument.Licenses } }

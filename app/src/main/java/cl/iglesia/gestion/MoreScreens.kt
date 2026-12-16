@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -54,6 +55,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,13 +78,14 @@ fun MoreScreen(
     onChangePassword: () -> Unit,
     onPrivacy: () -> Unit,
     onLogout: () -> Unit,
+    activeMembers: Int? = null,
+    onUsers: () -> Unit = {},
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item { ScreenHeader("Cuenta", "Mi cuenta") }
         item {
             AppCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -101,6 +108,22 @@ fun MoreScreen(
                         if (member.email.isNotBlank()) Text(member.email, style = MaterialTheme.typography.bodySmall, color = TextMuted)
                     }
                 }
+            }
+        }
+        // Administración: solo quien administra usuarios (activeMembers != null). Usuarios ya no va en la barra.
+        if (activeMembers != null) {
+            item {
+                MoreGroup(
+                    "Administración",
+                    listOf(
+                        MoreEntry(
+                            Icons.Outlined.Groups,
+                            "Usuarios",
+                            if (activeMembers == 1) "1 miembro" else "$activeMembers miembros",
+                            onClick = onUsers,
+                        ),
+                    ),
+                )
             }
         }
         item {
@@ -196,231 +219,6 @@ private fun MoreGroup(title: String?, entries: List<MoreEntry>) {
 
 // Alabanza ---------------------------------------------------------------------------
 
-@Composable
-fun WorshipScreen(
-    activities: List<ChurchActivity>,
-    members: List<Member>,
-    songs: List<WorshipSong>,
-    worshipSets: List<WorshipSet>,
-    canManage: Boolean,
-    onBack: (() -> Unit)? = null,
-    onCreateSong: () -> Unit,
-    onEditRepertoire: () -> Unit,
-    submitting: Boolean = false,
-    onOpenFile: (RecordFile) -> Unit = {},
-    onAddSongFiles: (WorshipSong, List<PickedFile>) -> Unit = { _, _ -> },
-    onDeleteSongFile: (RecordFile) -> Unit = {},
-    onError: (String) -> Unit = {},
-    onEditSong: (WorshipSong) -> Unit = {},
-    onDeleteSong: (WorshipSong) -> Unit = {},
-) {
-    val today = LocalDate.now()
-    var attachTo by androidx.compose.runtime.remember { mutableStateOf<WorshipSong?>(null) }
-    var deletingSong by androidx.compose.runtime.remember { mutableStateOf<WorshipSong?>(null) }
-    var deletingFile by androidx.compose.runtime.remember { mutableStateOf<RecordFile?>(null) }
-    val pickFiles = rememberFilePicker(
-        onPicked = { files -> attachTo?.let { onAddSongFiles(it, files) } },
-        onError = onError,
-    )
-    var showCatalog by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
-    val cultos = activities.filter {
-        it.kind == ItemKind.Activity && it.category == ActivityTypes.CULTO && !it.date.isBefore(today)
-    }
-    var selectedCultoId by rememberSaveable { mutableStateOf<String?>(null) }
-    val culto = cultos.firstOrNull { it.id == selectedCultoId } ?: cultos.firstOrNull()
-    val repertoire = worshipSets.ministryRepertoire()
-    val uriHandler = LocalUriHandler.current
-    val filteredSongs = songs.filter {
-        it.title.contains(query.trim(), ignoreCase = true) || it.artist.contains(query.trim(), ignoreCase = true)
-    }
-
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = ScreenPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Como pestaña no lleva "volver".
-            onBack?.let { item { BackLink(it) } }
-            item { ScreenHeader("Ministerio de Alabanza", "Alabanza") }
-            item {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(false to "Repertorio", true to "Catálogo").forEachIndexed { index, (value, label) ->
-                        SegmentedButton(
-                            selected = showCatalog == value,
-                            onClick = { showCatalog = value },
-                            shape = SegmentedButtonDefaults.itemShape(index, 2),
-                            colors = SegmentedButtonDefaults.colors(activeContainerColor = BrandContainer, activeContentColor = Brand),
-                        ) { Text(label) }
-                    }
-                }
-            }
-            if (!showCatalog) {
-                // Repertorio único y reutilizable: no depende de que haya cultos programados.
-                item {
-                    SectionHeader(
-                        "Repertorio vigente",
-                        actionLabel = if (canManage) (if (repertoire == null) "Crear" else "Editar") else null,
-                        onAction = onEditRepertoire,
-                    )
-                }
-                item {
-                    AppCard {
-                        RepertoireList(repertoire, songs, members, onOpenFile)
-                    }
-                }
-                if (cultos.isNotEmpty()) {
-                    item { SectionHeader("Próximos cultos") }
-                    if (cultos.size > 1) {
-                        item {
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(cultos, key = { it.id }) { option ->
-                                    FilterChip(
-                                        selected = option.id == culto?.id,
-                                        onClick = { selectedCultoId = option.id },
-                                        label = { Text(option.date.relativeLabel()) },
-                                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = BrandContainer, selectedLabelColor = Brand),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    culto?.let { current ->
-                        item {
-                            AppCard(containerColor = Brand) {
-                                Text("CULTO", style = MaterialTheme.typography.labelSmall, color = Gold)
-                                Spacer(Modifier.height(4.dp))
-                                Text(current.title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-                                Text(
-                                    "${current.date.longLabel()} · ${current.time}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    "Predica: ${members.find { it.id == current.preacherId }?.name ?: "Sin asignar"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                )
-                                Text(
-                                    "Dirige alabanza: ${members.find { it.id == current.worshipLeaderId }?.name ?: "Sin asignar"}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                item { TextInput(value = query, onValueChange = { query = it }, label = "Buscar canción o artista") }
-                if (filteredSongs.isEmpty()) {
-                    item {
-                        EmptyState(
-                            if (songs.isEmpty()) "Catálogo vacío" else "Sin coincidencias",
-                            if (songs.isEmpty()) "Las canciones del ministerio aparecerán aquí." else "Prueba con otra búsqueda.",
-                            Icons.Outlined.LibraryMusic,
-                        )
-                    }
-                }
-                items(filteredSongs, key = { it.id }) { song ->
-                    AppCard(contentPadding = 14.dp) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconBadge(Icons.Outlined.MusicNote, size = 40.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (song.artist.isNotBlank()) Text(song.artist, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                            }
-                            Pill("Tono ${song.defaultKey}", Brand, BrandSurface)
-                        }
-                        if (song.referenceUrl.startsWith("https://")) {
-                            TextButton(onClick = { runCatching { uriHandler.openUri(song.referenceUrl) } }) { Text("Escuchar versión de referencia") }
-                        }
-                        song.files.forEach { file ->
-                            FileRow(
-                                name = file.name,
-                                contentType = file.contentType,
-                                size = file.sizeBytes,
-                                onOpen = { onOpenFile(file) },
-                                onRemove = if (canManage && !submitting) ({ deletingFile = file }) else null,
-                            )
-                        }
-                        if (canManage) {
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = {
-                                    attachTo = song
-                                    pickFiles()
-                                },
-                                enabled = !submitting,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                            ) {
-                                Icon(Icons.Outlined.AttachFile, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Adjuntar partitura o letra")
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                androidx.compose.material3.OutlinedButton(
-                                    onClick = { onEditSong(song) },
-                                    enabled = !submitting,
-                                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                                ) { Text("Editar") }
-                                androidx.compose.material3.OutlinedButton(
-                                    onClick = { deletingSong = song },
-                                    enabled = !submitting,
-                                    modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                                ) { Text("Eliminar", color = Danger) }
-                            }
-                        }
-                    }
-                }
-            }
-            // Espacio para que el botón flotante no tape la última tarjeta.
-            item { Spacer(Modifier.height(88.dp)) }
-        }
-        if (canManage && showCatalog) {
-            ExtendedFloatingActionButton(
-                onClick = onCreateSong,
-                icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                text = { Text("Agregar canción") },
-                containerColor = Brand,
-                contentColor = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            )
-        }
-    }
-
-    deletingSong?.let { song ->
-        ConfirmDialog(
-            title = "¿Eliminar \"${song.title}\"?",
-            message = "Se quitará del catálogo y del repertorio" +
-                (if (song.files.isEmpty()) "" else ", junto con sus ${song.files.size} archivo(s)") +
-                ". Esta acción no se puede deshacer.",
-            confirmLabel = "Eliminar",
-            destructive = true,
-            onDismiss = { deletingSong = null },
-            onConfirm = {
-                deletingSong = null
-                onDeleteSong(song)
-            },
-        )
-    }
-    deletingFile?.let { file ->
-        ConfirmDialog(
-            title = "¿Eliminar el archivo?",
-            message = "\"${file.name}\" dejará de estar disponible para todos.",
-            confirmLabel = "Eliminar",
-            destructive = true,
-            onDismiss = { deletingFile = null },
-            onConfirm = {
-                deletingFile = null
-                onDeleteSongFile(file)
-            },
-        )
-    }
-}
-
 // Personal -----------------------------------------------------------------------------
 
 @Composable
@@ -448,10 +246,11 @@ fun PersonnelScreen(
     ) {
         onBack?.let { item { BackLink(it) } }
         item {
-            ScreenHeader(
-                if (currentMember.isPastor) "Administración" else "Directorio",
-                if (currentMember.isPastor) "Usuarios" else "Personal",
+            // El nombre de la sección ya va en la barra azul; aquí queda solo la ayuda.
+            Text(
                 if (currentMember.isPastor) "Crea cuentas y toca a una persona para gestionar su rol, ministerios y acceso." else "Personas visibles según tus permisos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
             )
         }
         if (currentMember.isPastor) {
@@ -546,8 +345,12 @@ fun NotificationsScreen(
     onMarkAllRead: () -> Unit,
     onOpenItem: (String) -> Unit,
 ) {
-    val unread = notifications.filter { !it.read }
-    val read = notifications.filter { it.read }
+    val unreadCount = notifications.count { !it.read }
+    // Filtro: "Sin leer" o "Todos". Arranca en "Sin leer" si hay algo pendiente.
+    var onlyUnread by rememberSaveable { mutableStateOf(unreadCount > 0) }
+    val shown = if (onlyUnread) notifications.filter { !it.read } else notifications
+    val today = LocalDate.now()
+    val groups = shown.groupBy { it.dayGroup(today) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = ListPadding,
@@ -555,33 +358,74 @@ fun NotificationsScreen(
     ) {
         item { BackLink(onBack) }
         item {
-            Row(verticalAlignment = Alignment.Bottom) {
-                ScreenHeader("Notificaciones", "Avisos", modifier = Modifier.weight(1f))
-                if (unread.isNotEmpty()) {
-                    TextButton(onClick = onMarkAllRead, enabled = !submitting) {
-                        Icon(Icons.Outlined.DoneAll, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Marcar todo")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = onlyUnread,
+                    onClick = { onlyUnread = true },
+                    label = { Text(if (unreadCount > 0) "Sin leer ($unreadCount)" else "Sin leer") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Brand, selectedLabelColor = Color.White),
+                )
+                FilterChip(
+                    selected = !onlyUnread,
+                    onClick = { onlyUnread = false },
+                    label = { Text("Todos") },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Brand, selectedLabelColor = Color.White),
+                )
+                Spacer(Modifier.weight(1f))
+                if (unreadCount > 0) {
+                    TextButton(onClick = onMarkAllRead, enabled = !submitting) { Text("Marcar todo leído") }
+                }
+            }
+        }
+        if (shown.isEmpty()) {
+            item {
+                EmptyState(
+                    if (onlyUnread) "Estás al día" else "Sin avisos",
+                    if (onlyUnread) "No tienes avisos sin leer." else "Las notificaciones dirigidas a tu cuenta aparecerán aquí.",
+                    Icons.Outlined.NotificationsNone,
+                )
+            }
+        }
+        NoticeDay.entries.forEach { day ->
+            val dayItems = groups[day].orEmpty()
+            if (dayItems.isNotEmpty()) {
+                item(key = "d-" + day.name) {
+                    Text(
+                        day.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextSecondary,
+                        modifier = Modifier.padding(top = 4.dp).semantics { heading() },
+                    )
+                }
+                item(key = "c-" + day.name) {
+                    // Una sola tarjeta por día, con filas de dos líneas separadas por una raya fina.
+                    AppCard(contentPadding = 0.dp) {
+                        dayItems.forEachIndexed { index, notification ->
+                            if (index > 0) HorizontalDivider(color = MutedSurface)
+                            NotificationRow(notification, submitting, onMarkRead, onOpenItem)
+                        }
                     }
                 }
             }
         }
-        if (notifications.isEmpty()) {
-            item { EmptyState("Sin avisos", "Las notificaciones dirigidas a tu cuenta aparecerán aquí.", Icons.Outlined.NotificationsNone) }
-        }
-        if (unread.isNotEmpty()) {
-            item { SectionHeader("Sin leer (${unread.size})") }
-            items(unread, key = { it.id }) { NotificationCard(it, submitting, onMarkRead, onOpenItem) }
-        }
-        if (read.isNotEmpty()) {
-            item { SectionHeader("Anteriores") }
-            items(read, key = { it.id }) { NotificationCard(it, submitting, onMarkRead, onOpenItem) }
-        }
+    }
+}
+
+/** Grupos por día de los avisos. */
+private enum class NoticeDay(val title: String) { Today("Hoy"), Yesterday("Ayer"), Week("Esta semana"), Older("Anteriores") }
+
+private fun ChurchNotification.dayGroup(today: LocalDate): NoticeDay {
+    val day = createdAt?.atZoneSameInstant(java.time.ZoneId.systemDefault())?.toLocalDate() ?: return NoticeDay.Older
+    return when {
+        day == today -> NoticeDay.Today
+        day == today.minusDays(1) -> NoticeDay.Yesterday
+        day.isAfter(today.minusDays(7)) -> NoticeDay.Week
+        else -> NoticeDay.Older
     }
 }
 
 @Composable
-private fun NotificationCard(
+private fun NotificationRow(
     notification: ChurchNotification,
     submitting: Boolean,
     onMarkRead: (String) -> Unit,
@@ -593,33 +437,44 @@ private fun NotificationCard(
         NotificationKind.System -> Icons.Outlined.Campaign
     }
     val itemId = notification.itemId
-    AppCard(
-        onClick = if (submitting || (notification.read && itemId == null)) null else ({
-            if (!notification.read) onMarkRead(notification.id)
-            itemId?.let(onOpenItem)
-        }),
-        containerColor = if (notification.read) Color.White else GoldSurface,
-        contentPadding = 14.dp,
+    val clickable = !submitting && !(notification.read && itemId == null)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(
+                if (clickable) {
+                    Modifier.clickable(onClickLabel = if (itemId != null) "Abrir" else "Marcar como leído") {
+                        if (!notification.read) onMarkRead(notification.id)
+                        itemId?.let(onOpenItem)
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            IconBadge(icon, tint = if (notification.read) TextMuted else GoldText, container = if (notification.read) MutedSurface else Color.White, size = 36.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f).heightIn(min = 36.dp)) {
-                Text(notification.message, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    listOfNotNull(notification.kind.label(), notification.createdAt?.relativeLabel()).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                )
-                if (!notification.read || itemId != null) {
-                    Text(
-                        if (itemId == null) "Toca para marcar como leído" else if (notification.read) "Toca para abrir" else "Toca para abrir y marcar como leído",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = GoldText,
-                    )
-                }
-            }
+        IconBadge(icon, tint = if (notification.read) TextMuted else Brand, container = if (notification.read) MutedSurface else BrandSurface, size = 36.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                notification.message,
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (notification.read) FontWeight.Normal else FontWeight.SemiBold),
+                color = TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                listOfNotNull(notification.kind.label(), notification.createdAt?.relativeLabel()).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!notification.read) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(8.dp).clip(CircleShape).background(Brand).semantics { contentDescription = "Sin leer" })
         }
     }
 }

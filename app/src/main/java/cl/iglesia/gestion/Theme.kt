@@ -19,6 +19,7 @@ val Brand = Color(0xFF172BDE)
 val BrandLight = Brand
 val BrandSurface = Color(0xFFECEEFF)
 val BrandContainer = Color(0xFFE3E7FF)
+val BrandDark = Color(0xFF0D1678)
 val Gold = Color(0xFFE0B23E)
 val GoldText = Color(0xFF8A6A2B)
 val GoldSurface = Color(0xFFFBF7EC)

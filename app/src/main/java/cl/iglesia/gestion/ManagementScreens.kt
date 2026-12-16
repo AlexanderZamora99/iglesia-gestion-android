@@ -3,6 +3,8 @@ package cl.iglesia.gestion
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +77,8 @@ fun MinistriesScreen(
 ) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var reactivating by remember { mutableStateOf<Ministry?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val shown = ministries.filter { it.name.contains(query.trim(), ignoreCase = true) }
     val selected = ministries.firstOrNull { it.id == selectedId }
     if (selected != null) {
         BackHandler { selectedId = null }
@@ -102,40 +106,89 @@ fun MinistriesScreen(
             contentPadding = ScreenPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { ScreenHeader("Comunidad", "Ministerios", "Los ministerios que forman parte de la iglesia.") }
+            // Buscador y, para el Pastor, el botón Nuevo al lado (ya no es un botón flotante que tapa tarjetas).
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextInput(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = "Buscar ministerio",
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (member.isPastor) {
+                        androidx.compose.material3.Button(
+                            onClick = onCreateMinistry,
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Brand),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Nuevo")
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    if (ministries.size == 1) "1 ministerio activo" else "${ministries.size} ministerios activos",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                )
+            }
             if (ministries.isEmpty()) {
                 item { EmptyState("Sin ministerios", "Los ministerios activos aparecerán aquí.", Icons.Outlined.Groups) }
+            } else if (shown.isEmpty()) {
+                item { EmptyState("Sin coincidencias", "Prueba con otra búsqueda.", Icons.Outlined.Groups) }
             }
-            items(ministries, key = { it.id }) { ministry ->
-                val count = members.count { ministry.id in it.ministryIds }
-                val leaders = ministry.leaderIds.mapNotNull { id -> members.find { it.id == id }?.name }
-                AppCard(onClick = { selectedId = ministry.id }, contentPadding = 20.dp) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier.size(52.dp).clip(CircleShape).background(MutedSurface),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(ministry.icon, color = Brand, style = MaterialTheme.typography.titleLarge)
+            if (shown.isNotEmpty()) {
+                item {
+                    // Filas compactas en una sola tarjeta: ícono o iniciales, nombre, integrantes y líder.
+                    AppCard(contentPadding = 0.dp) {
+                        shown.forEachIndexed { index, ministry ->
+                            if (index > 0) androidx.compose.material3.HorizontalDivider(color = MutedSurface)
+                            val count = members.count { ministry.id in it.ministryIds }
+                            val leaders = ministry.leaderIds.mapNotNull { id -> members.find { it.id == id }?.name }
+                            val needsPeople = count == 0
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { selectedId = ministry.id }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (needsPeople) WarningSurface else BrandSurface),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        ministry.badge,
+                                        color = if (needsPeople) Warning else Brand,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(ministry.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(
+                                        when {
+                                            needsPeople && leaders.isEmpty() -> "Sin integrantes · falta líder"
+                                            needsPeople -> "Sin integrantes"
+                                            else -> buildString {
+                                                append(if (count == 1) "1 integrante" else "$count integrantes")
+                                                append(" · ")
+                                                append(if (leaders.isEmpty()) "Sin líder" else "Líder: ${leaders.joinToString()}")
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (needsPeople) Warning else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = TextMuted)
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
-                        Pill("Activo", Color.White, Brand)
                     }
-                    Spacer(Modifier.height(18.dp))
-                    Text(ministry.name, style = MaterialTheme.typography.titleLarge, color = TextPrimary)
-                    if (ministry.description.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(ministry.description, style = MaterialTheme.typography.bodyMedium, color = TextSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        buildString {
-                            append(if (count == 1) "1 integrante" else "$count integrantes")
-                            append(" · ")
-                            append(if (leaders.isEmpty()) "Sin líder asignado" else "Líder: ${leaders.joinToString()}")
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextMuted,
-                    )
                 }
             }
             if (member.isPastor && inactiveMinistries.isNotEmpty()) {
@@ -150,7 +203,7 @@ fun MinistriesScreen(
                 items(inactiveMinistries, key = { "inactive-${it.id}" }) { ministry ->
                     AppCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            SymbolBadge(ministry.icon, TextMuted, size = 48.dp)
+                            SymbolBadge(ministry.badge, TextMuted, size = 48.dp)
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(ministry.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
@@ -166,18 +219,6 @@ fun MinistriesScreen(
                     }
                 }
             }
-            // Espacio para que el botón flotante no tape la última tarjeta.
-            item { Spacer(Modifier.height(88.dp)) }
-        }
-        if (member.isPastor) {
-            ExtendedFloatingActionButton(
-                onClick = onCreateMinistry,
-                icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                text = { Text("Nuevo ministerio") },
-                containerColor = Brand,
-                contentColor = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            )
         }
     }
 
@@ -221,7 +262,7 @@ private fun MinistryDetail(
         item { BackLink(onBack) }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SymbolBadge(ministry.icon, ministry.color.toColor(), size = 52.dp)
+                SymbolBadge(ministry.badge, ministry.color.toColor(), size = 52.dp)
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(ministry.name, style = MaterialTheme.typography.headlineSmall, color = Brand)
@@ -373,7 +414,6 @@ fun ProjectsScreen(
             contentPadding = ScreenPadding,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { ScreenHeader("Planificación", "Proyectos", "Proyectos institucionales de toda la iglesia.") }
             item {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(ProjectFilters) { status ->

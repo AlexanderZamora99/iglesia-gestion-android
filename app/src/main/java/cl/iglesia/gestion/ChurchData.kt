@@ -65,6 +65,19 @@ data class Ministry(
     val isWorship: Boolean = false,
 ) {
     val shortName: String get() = name.removePrefix("Ministerio de ").removePrefix("Ministerio ")
+
+    /** Lo que se dibuja en el cuadrito del ministerio: su ícono o, si no tiene, sus iniciales ("CO"). */
+    val badge: String get() = icon.ifBlank {
+        // Palabras que empiezan con letra, sin conectores: "Apoyo Visual" → "AV", "Ministerio 1 Ejemplo" → "EJ".
+        val words = shortName.split(' ').filter { word ->
+            word.firstOrNull()?.isLetter() == true && word.lowercase() !in setOf("de", "del", "la", "las", "los", "el", "y")
+        }
+        when {
+            words.size >= 2 -> "${words[0].first()}${words[1].first()}"
+            words.size == 1 -> words[0].take(2)
+            else -> shortName.take(2)
+        }.uppercase()
+    }
 }
 
 /**

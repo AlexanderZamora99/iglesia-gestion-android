@@ -78,19 +78,33 @@ internal object AppNavigation {
         }
     }
 
-    /** Pestañas de la barra, en el orden de la web. Usuarios es solo del Pastor/Administrador. */
+    /**
+     * Pestañas de la barra, en el orden de la web. Usuarios no va en la barra: el Pastor/Administrador entra
+     * desde Mi cuenta → Administración.
+     */
     fun visibleTabs(member: Member, canViewWorship: Boolean): List<AppTab> = buildList {
         add(AppTab.Schedule)
         add(AppTab.MySchedule)
         add(AppTab.Ministries)
         if (canViewWorship) add(AppTab.Worship)
-        if (member.isPastor) add(AppTab.Users)
         add(AppTab.Projects)
     }
 
-    /** Si la pestaña guardada ya no existe para este rol, se vuelve a la de entrada. "Mi cuenta" siempre vale. */
-    fun resolve(current: AppTab, tabs: List<AppTab>): AppTab =
-        if (current == AppTab.More || current in tabs) current else landing
+    /**
+     * Si la pestaña guardada ya no existe para este rol, se vuelve a la de entrada. "Mi cuenta" siempre vale, y
+     * Usuarios solo para quien administra usuarios.
+     */
+    fun resolve(current: AppTab, tabs: List<AppTab>, canManageUsers: Boolean = false): AppTab = when {
+        current == AppTab.More || current in tabs -> current
+        current == AppTab.Users && canManageUsers -> current
+        else -> landing
+    }
+
+    /** Título de la barra superior: dice en qué sección está la persona. */
+    fun title(tab: AppTab): String = when (tab) {
+        AppTab.MySchedule -> "Mi cronograma"
+        else -> tab.label
+    }
 }
 
 /**
